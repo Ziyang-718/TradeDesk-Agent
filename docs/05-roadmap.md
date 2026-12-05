@@ -19,7 +19,7 @@ P0 ── P1 ────────── P2 ───────────
 | 运行底座 | `docker-compose.yml`（pg+pgvector、redis、minio、api、web、worker）、`.env.example`、`Makefile` | Dev A |
 | 数据模型 | Alembic 初始迁移（14 张核心表，见 `docs/03-domain-model.md` §1） | Dev A |
 | Mock 工具 | `domain-intel` / `sanctions-screen` / `email-verify` / `product-rag` 的 mock provider + 夹具 | Dev C（域/名单）、Dev B（RAG） |
-| 夹具数据 | 10 条仿真询盘（中/英/西语）、20 条产品、5 个买家（1 制裁、1 新域名、1 正常） | Dev B + Dev C |
+| 夹具数据 | 10 条仿真询盘（中/英/西语）、20 条产品、5 个买家（1 正常、1 制裁命中、1 新域名、1 免费邮箱、1 主体与收款不一致） | Dev B + Dev C |
 | CI | lint + type + unit + contracts-check，PR 必过 | Dev A |
 | 评测框架 | `evals/` 目录 + runner 骨架 + 指标定义（F1/覆盖率/一致率/成本） | Dev A（框架）/ 全员填用例 |
 

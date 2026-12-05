@@ -16,6 +16,23 @@
 | [docs/05-roadmap.md](docs/05-roadmap.md) | **4 阶段 12 周**、每阶段交付与验收门 |
 | [docs/06-team-ownership.md](docs/06-team-ownership.md) | **3 人分工**、所有权矩阵、协作节奏、风险控制 |
 | [docs/07-decisions.md](docs/07-decisions.md) | ADR 与待决问题 |
+| [docs/08-demo-day-plan.md](docs/08-demo-day-plan.md) | **1 天 Demo**：小时级分工、集成门、演示脚本、兜底 |
+| [docs/09-data-sources.md](docs/09-data-sources.md) | **数据源实测**：可用性/延迟/配额/替代方案 |
+| [docs/10-risk-strategy-v0.1.md](docs/10-risk-strategy-v0.1.md) | **风控 v0.1**：8 条硬停 + 五维评分 + 4 个案例 |
+| [docs/11-sqlite-write-protocol.md](docs/11-sqlite-write-protocol.md) | SQLite 写入协议（唯一 writer / 证据不可变） |
+| [docs/12-architecture-skills.md](docs/12-architecture-skills.md) | 架构 skill 的使用边界（DB 变更、规则接入、看板契约） |
+| [docs/13-abc-parallel-work-plan.md](docs/13-abc-parallel-work-plan.md) | ABC 并行一致性计划（数据流、冻结契约、合并 DoD） |
+| [docs/14-day1-roadmap.md](docs/14-day1-roadmap.md) | **Day-1 路线图**：A/B/C 泳道图 + Gantt（含 PNG） |
+
+## 1 天 Demo 资产（`demo/`）
+
+```bash
+python demo/sources_probe.py     # 10 个数据源连通性（含重试）
+python demo/fetch_data.py        # 预取 OFAC/OpenSanctions + 建 SQLite
+python demo/rules_eval.py --selftest   # 4 个案例的规则自检（离线，应 4/4 PASS）
+```
+
+`schema.sql`（SQLite 总线）、`risk_rules.v0.1.yaml`、`rules_eval.py`、`cases.example.json` 可当天直接用，见 [demo/README.md](demo/README.md)。
 
 ## 架构一页图
 

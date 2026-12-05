@@ -1,0 +1,35 @@
+﻿# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+
+# Demo 运行产物（不入库）
+demo/demo.db
+demo/demo.db-*
+demo/raw/
+demo/cache/
+demo/reports/
+demo/cases.json
+
+# 数据/模型
+/data/
+*.sqlite
+*.db
+
+# 本地渲染工具链（mermaid + Chrome）
+.tools/
+
+# Node
+node_modules/
+dist/
+.pnpm-store/
+
+# 编辑器/系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

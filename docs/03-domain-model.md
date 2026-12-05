@@ -27,8 +27,9 @@ inquiry 1─1 decision
 | `check_run` | `id, party_id, trigger, status, started_at, finished_at, evidence_snapshot_id, cost_usd` | 一次背调执行 |
 | `check_step` | `run_id, tool, subject, status, attempt, latency_ms, error_code, evidence_id` | 单步状态（可重试） |
 | `evidence_item` | `id, kind, subject, source, tool_version, retrieved_at, ttl_expires_at, summary, payload_object_key, payload_sha256, confidence, is_sensitive` | **唯一事实来源** |
-| `risk_assessment` | `id, party_id, rule_engine_version, dimension_scores, total_score, band, evidence_snapshot_id, created_at` | 可重放 |
-| `decision` | `id, inquiry_id, verdict, risk_score, risk_band, hard_stops[], conditions[], narrative, missing_evidence[], status, reviewed_by` | 对外结论 |
+| `evidence_snapshot` | `id, party_id, evidence_ids[], evidence_hash, frozen_at` | 冻结的证据集合；规则只读快照，保证「同快照 + 同规则 → 同结论」 |
+| `risk_assessment` | `id, party_id, rule_engine_version, evidence_snapshot_id, dimension_scores, total_score, band, created_at` | 可重放，一快照一版 |
+| `decision` | `id, inquiry_id, verdict, risk_score, risk_band, evidence_snapshot_id, hard_stops[], conditions[], narrative, missing_evidence[], status, reviewed_by` | **版本化**：`(inquiry_id, rules_version, evidence_snapshot_id)` 唯一；旧版本不 UPDATE，`current_decision_id` 指向当前版本 |
 | `audit_event` | `id, actor_type, actor_id, action, target_type, target_id, before, after, trace_id, at` | append-only |
 
 ## 2. 状态机

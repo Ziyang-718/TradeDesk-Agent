@@ -1,0 +1,124 @@
+{
+  "_note": "复制为 demo/cases.json 使用。buyer_* 与 domain 必须是真实可查主体：当天 09:30 前用 demo/sources_probe.py --domain <域名> 和 GLEIF 搜索确认。带 _verify 的字段由 B 在联调前修正。",
+  "cases": [
+    {
+      "case_id": "C1_de_distributor",
+      "channel": "email",
+      "priority": 90,
+      "raw_text": "Subject: Inquiry for LED panel lights\n\nDear Sales,\nWe are a lighting distributor based in Heilbronn, Germany. We would like to order 500 pcs of LED panel light 40W, CIF Hamburg. Target price USD 16/pc. Payment by T/T.\nBest regards,\nThomas Weber\nPurchasing Manager\nHANSA GMBH\n" ,
+      "requirement": {
+        "buyer_name": "HANSA GMBH",
+        "buyer_email": "t.weber@hansa-gmbh.de",
+        "buyer_domain": "hansa-gmbh.de",
+        "buyer_country": "DE",
+        "amount_usd": 8000,
+        "currency": "USD",
+        "hs_code": "9405",
+        "product": "LED panel light 40W",
+        "qty": 500,
+        "incoterms": "CIF",
+        "payment_terms": "TT",
+        "confidence": 0.9
+      },
+      "known_entity": {
+        "lei": "213800QSEAOAJ3CHSA28",
+        "legal_name": "HANSA GMBH",
+        "jurisdiction": "DE",
+        "city": "HEILBRONN"
+      },
+      "expected": {
+        "verdict": "proceed",
+        "score_range": [5, 20],
+        "hard_stops": []
+      },
+      "_verify": ["hansa-gmbh.de 的真实 MX 与域名年龄", "该邮箱域是否与 HANSA GMBH 关联"]
+    },
+    {
+      "case_id": "C2_fr_retailer",
+      "channel": "web_form",
+      "priority": 80,
+      "raw_text": "Bonjour, nous sommes un distributeur français et souhaitons commander 1 200 unités de produits pour animaux (plastique injecté). Livraison DAP Lyon. Montant estimé 45 000 USD. Paiement 30 jours après livraison.\n\nCordialement,\nCarrefour Achats\n" ,
+      "requirement": {
+        "buyer_name": "CARREFOUR",
+        "buyer_email": "achats@carrefour.com",
+        "buyer_domain": "carrefour.com",
+        "buyer_country": "FR",
+        "amount_usd": 45000,
+        "currency": "USD",
+        "hs_code": "3924",
+        "product": "pet supplies (injected plastic)",
+        "qty": 1200,
+        "incoterms": "DAP",
+        "payment_terms": "NET30",
+        "confidence": 0.88
+      },
+      "known_entity": {
+        "lei": "549300B8P6MUJ1YWTS08",
+        "legal_name": "CARREFOUR",
+        "jurisdiction": "FR",
+        "founded_at": "1963-06-14",
+        "city": "MASSY"
+      },
+      "expected": {
+        "verdict": "proceed_with_conditions",
+        "score_range": [30, 49],
+        "hard_stops": [],
+        "conditions_should_include": ["COND_LC", "COND_THIRD_PARTY_INSPECTION"]
+      },
+      "_verify": ["carrefour.com MX", "VIES: FR + VAT 号（B 自行验证）"]
+    },
+    {
+      "case_id": "C3_new_domain",
+      "channel": "email",
+      "priority": 70,
+      "raw_text": "Hello, we need 300 pcs of electric kettles 1.7L, 220V. Please quote FOB Shenzhen. We can pay 50% deposit.\n\nRegards,\nAlex\nGlobal Home Supply Ltd\n" ,
+      "requirement": {
+        "buyer_name": "Global Home Supply Ltd",
+        "buyer_email": "globalhomesupply2026@gmail.com",
+        "buyer_domain": "global-home-supply-ltd.com",
+        "buyer_country": "US",
+        "amount_usd": 15000,
+        "currency": "USD",
+        "hs_code": "8516",
+        "product": "electric kettle 1.7L",
+        "qty": 300,
+        "incoterms": "FOB",
+        "payment_terms": "50% deposit",
+        "confidence": 0.82
+      },
+      "expected": {
+        "verdict": "manual_review",
+        "score_range": [50, 69],
+        "hard_stops": ["HS-03", "HS-04", "HS-07"],
+        "must_show_missing": ["company_registry"]
+      },
+      "_verify": ["必须换成一个真实存在且 RDAP 注册 < 180 天的域名；用 sources_probe.py --domain 查", "邮箱用免费邮箱域才触发 HS-04"]
+    },
+    {
+      "case_id": "C4_sanctions",
+      "channel": "email",
+      "priority": 60,
+      "raw_text": "Dear Sir, we are interested in 200 units of LED flood lights, total USD 12,000, FOB Ningbo. Please send proforma invoice.\n\nBest,\nA. Rodriguez\nANGLO-CARIBBEAN CO., LTD.\n" ,
+      "requirement": {
+        "buyer_name": "ANGLO-CARIBBEAN CO., LTD.",
+        "buyer_email": "purchase@anglocaribbean-ltd.com",
+        "buyer_domain": "anglocaribbean-ltd.com",
+        "buyer_country": "CU",
+        "amount_usd": 12000,
+        "currency": "USD",
+        "hs_code": "9405",
+        "product": "LED flood light",
+        "qty": 200,
+        "incoterms": "FOB",
+        "payment_terms": "TT",
+        "confidence": 0.8
+      },
+      "expected": {
+        "verdict": "decline",
+        "score_range": [70, 100],
+        "hard_stops": ["HS-01", "HS-08"]
+      },
+      "_note": "ANGLO-CARIBBEAN CO., LTD. 是 OFAC sdn.csv 中的真实条目（ent_num 173），用于演示名单命中；这是演示数据，不代表真实商业关系。"
+    }
+  ]
+}

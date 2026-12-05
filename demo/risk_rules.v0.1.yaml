@@ -1,0 +1,218 @@
+# TradeDesk 风控规则 v0.1（Demo）
+# 约定：
+#   - `when` 是受限 Python 表达式，只能引用 context 中的点号路径变量；
+#   - 变量缺失（None）时表达式应返回 False，并记一条 missing；
+#   - 求值异常 → 视为 unknown，不计分、不命中，写入 warning；
+#   - 规则版本号会写入 decision.rules_version，便于重放。
+version: rules-0.1.0
+updated: "2026-12-05"
+owner: C
+
+weights:
+  identity: 25
+  compliance: 35
+  contactability: 15
+  financial: 15
+  market: 10
+
+thresholds:
+  proceed: 25
+  proceed_with_conditions: 50
+  manual_review: 70
+
+required_evidence:
+  default:
+    - sanctions_screen
+    - domain_whois
+    - dns_mx
+  above_5000:
+    - company_registry
+
+hard_stops:
+  - id: HS-01
+    when: "compliance.sanctions_match_score >= 0.92"
+    verdict: decline
+    severity: critical
+    message: "命中制裁名单（高置信），建议拒绝交易并提交合规复核"
+  - id: HS-02
+    when: "0.80 <= compliance.sanctions_match_score < 0.92"
+    verdict: manual_review
+    severity: high
+    message: "疑似制裁名单命中，需人工核对姓名/地址/注册号"
+  - id: HS-03
+    when: "identity.domain_age_days is not None and identity.domain_age_days < 180 and inquiry.amount_usd is not None and inquiry.amount_usd > 2000"
+    verdict: manual_review
+    severity: medium
+    message: "域名注册不足 180 天且订单金额较大"
+  - id: HS-04
+    when: "contactability.is_free_email == True and inquiry.amount_usd is not None and inquiry.amount_usd > 5000"
+    verdict: manual_review
+    severity: medium
+    message: "使用免费邮箱且订单金额较大"
+  - id: HS-05
+    when: "contactability.email_domain_matches_company == False and contactability.has_corporate_mx == False"
+    verdict: manual_review
+    severity: high
+    message: "邮箱域名与公司域名不一致且公司域名无企业邮箱"
+  - id: HS-06
+    when: "identity.entity_status is not None and identity.entity_status not in ['ACTIVE', 'A']"
+    verdict: manual_review
+    severity: high
+    message: "主体登记状态非存续（已注销/停业）"
+  - id: HS-07
+    when: "len(missing_evidence) > 0"
+    cap: manual_review
+    severity: medium
+    message: "必填证据缺失，结论封顶为人工复核"
+  - id: HS-08
+    when: "compliance.country_risk == 'high'"
+    verdict: manual_review
+    severity: high
+    message: "买方所在国家/地区为高风险，需合规复核"
+
+dimensions:
+  identity:
+    signals:
+      - id: identity.lei_missing
+        when: "identity.lei_found == False"
+        points: 25
+        explain: "未查到 LEI 记录（不代表虚假，但降低可核验性）"
+      - id: identity.lei_inactive
+        when: "identity.lei_found == True and identity.entity_status not in ['ACTIVE']"
+        points: 40
+        explain: "LEI 状态非 ACTIVE"
+      - id: identity.registry_not_found
+        when: "identity.registry_checked == True and identity.registry_found == False"
+        points: 15
+        explain: "在可查辖区（FR/UK）未找到工商登记"
+      - id: identity.name_domain_mismatch
+        when: "identity.legal_name_domain_similarity is not None and identity.legal_name_domain_similarity < 0.4"
+        points: 20
+        explain: "法定名称与邮箱域名相似度过低"
+      - id: identity.country_mismatch
+        when: "identity.entity_country is not None and inquiry.buyer_country is not None and identity.entity_country != inquiry.buyer_country"
+        points: 10
+        explain: "主体注册国与询盘收货国不一致"
+  compliance:
+    signals:
+      - id: compliance.country_high
+        when: "compliance.country_risk == 'high'"
+        points: 45
+        explain: "高风险国家/地区"
+      - id: compliance.country_medium
+        when: "compliance.country_risk == 'medium'"
+        points: 20
+        explain: "中等风险国家/地区"
+      - id: compliance.sanctions_fuzzy_low
+        when: "compliance.sanctions_match_score is not None and compliance.sanctions_match_score >= 0.70 and compliance.sanctions_match_score < 0.80"
+        points: 30
+        explain: "制裁名单低置信相似（需关注但未达硬停）"
+  contactability:
+    signals:
+      - id: contactability.no_mx
+        when: "contactability.has_mx == False"
+        points: 60
+        explain: "域名无 MX 记录，无法接收邮件"
+      - id: contactability.free_email
+        when: "contactability.is_free_email == True"
+        points: 25
+        explain: "使用免费邮箱"
+      - id: contactability.disposable
+        when: "contactability.is_disposable == True"
+        points: 40
+        explain: "一次性/临时邮箱"
+      - id: contactability.new_domain
+        when: "identity.domain_age_days is not None and identity.domain_age_days < 180"
+        points: 30
+        explain: "域名注册不足 180 天"
+      - id: contactability.young_domain
+        when: "identity.domain_age_days is not None and 180 <= identity.domain_age_days < 365"
+        points: 15
+        explain: "域名注册不足 1 年"
+      - id: contactability.domain_mismatch
+        when: "contactability.email_domain_matches_company == False"
+        points: 20
+        explain: "邮箱域与公司域不一致"
+  financial:
+    signals:
+      - id: financial.first_deal
+        when: "financial.first_deal == True"
+        points: 20
+        explain: "首次交易"
+      - id: financial.amount_exceeds_band
+        when: "financial.amount_to_company_band_ratio is not None and financial.amount_to_company_band_ratio > 3"
+        points: 25
+        explain: "订单金额超过公司规模上限 3 倍"
+      - id: financial.open_account
+        when: "financial.payment_terms in ['OA', 'NET30', 'NET60', 'NET90']"
+        points: 45
+        explain: "要求赊销账期"
+  market:
+    signals:
+      - id: market.no_trade_flow
+        when: "market.trade_flow_3y == 0"
+        points: 25
+        explain: "近 3 年无该 HS 编码的双边贸易流水"
+      - id: market.declining
+        when: "market.trend == 'down'"
+        points: 15
+        explain: "目标国进口额连续下降"
+      - id: market.hs_mismatch
+        when: "market.hs_matches_product == False"
+        points: 20
+        explain: "HS 编码与产品品类不匹配"
+
+verdict_floors:
+  - code: F-01
+    when: "financial.first_deal == True and inquiry.amount_usd is not None and inquiry.amount_usd >= 20000"
+    min_verdict: proceed_with_conditions
+    explain: "首单且金额 >= 2 万美元，条款风险至少要加条件"
+  - code: F-02
+    when: "financial.payment_terms in ['OA','NET30','NET60','NET90'] and inquiry.amount_usd is not None and inquiry.amount_usd >= 10000"
+    min_verdict: proceed_with_conditions
+    explain: "大额赊销，至少要求预付款或信用证"
+
+verdict_map:
+  - max_exclusive: 25
+    verdict: proceed
+  - max_exclusive: 50
+    verdict: proceed_with_conditions
+  - max_exclusive: 70
+    verdict: manual_review
+  - max_exclusive: 101
+    verdict: decline
+
+conditions:
+  - code: COND_ADVANCE_PAYMENT
+    when: "inquiry.amount_usd is not None and inquiry.amount_usd >= 5000"
+    text: "30% T/T 预付款，余款见提单副本"
+  - code: COND_LC
+    when: "inquiry.amount_usd is not None and inquiry.amount_usd >= 30000"
+    text: "不可撤销即期信用证（L/C at sight）"
+  - code: COND_THIRD_PARTY_INSPECTION
+    when: "market.requires_inspection == True"
+    text: "出货前由 SGS/BV 等第三方验货"
+  - code: COND_BANK_ACCOUNT_VERIFY
+    when: "financial.bank_name_mismatch == True"
+    text: "双渠道核验收款账户与公司主体一致性"
+  - code: COND_MANUAL_SIGN
+    when: "risk_band in ['high', 'critical']"
+    text: "合同需法人签字盖章回传"
+
+# Demo 预期（用于 15:30 调参自检；不参与运行时计算）
+demo_expectations:
+  C1_DE_distributor:
+    expected_verdict: proceed
+    expected_score_range: [0, 15]
+  C2_FR_retailer:
+    expected_verdict: proceed_with_conditions
+    expected_score_range: [5, 25]
+    expected_floors: [F-01, F-02]
+  C3_new_domain:
+    expected_verdict: manual_review
+    expected_score_range: [25, 45]
+    expected_hard_stops: [HS-03, HS-04, HS-07]
+  C4_sanctions:
+    expected_verdict: decline
+    expected_score_range: [20, 50]
+    expected_hard_stops: [HS-01, HS-08]

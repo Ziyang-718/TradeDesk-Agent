@@ -46,6 +46,16 @@
 - **理由**：客户是单个外贸团队；多租户会引入租户隔离、计费、配额等大量非核心工作。
 - **后果**：`tenant_id` 字段先预留（避免未来迁移），但不做隔离逻辑与路由。
 
+## ADR-0008 · Demo 用 SQLite 总线 + Streamlit，正式版仍走 LangGraph/Postgres
+
+- **背景**：需要在 1 天内演示「多智能体协作 + 真实数据 + 可解释决策」，而正式架构（Postgres、队列、React、容器）至少需要 1 周搭建。
+- **决策**：Demo 用 SQLite（WAL）作为 agent 总线（`task`/`message`/`agent_log`）+ 单进程 asyncio + Streamlit 控制台；所有外部调用落 `cache/` 支持 `--replay` 离线演示。
+- **理由**：把「能不能演」与「架构对不对」拆成两件事。Demo 验证的是业务假设（证据化决策 + 60 秒出结论 + 业务员愿意用），不是基础设施。
+- **后果**：
+  - Demo 代码**不进入正式产品**（SQLite 总线、Streamlit、单进程协程都不保留）；
+  - 但 `demo/contracts.py` 的字段、`demo/sources/*.py` 的适配逻辑、`demo/rules/*.yaml` 的口径、`demo/cases.json` 的素材直接复用；
+  - 正式版仍需按 ADR-0002 的 LangGraph + Postgres 落地，迁移时以契约为准。
+
 ## 待决问题（Open Questions）
 
 | # | 问题 | 影响 | 负责人 | 期限 |
