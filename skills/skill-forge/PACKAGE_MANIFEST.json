@@ -1,0 +1,182 @@
+{
+  "package_name": "skill-forge",
+  "candidate_version": "0.2.0",
+  "status": "candidate",
+  "files": [
+    {
+      "name": ".gitignore",
+      "sha256": "7f6dc07f8f46c7747bc9f3faeacd98f95aa1cd1177b2f3f699d972dc9a9f9eed",
+      "bytes": 69
+    },
+    {
+      "name": "CHANGELOG.md",
+      "sha256": "79d286f330599e6a78ead79f1a44cfa3ddc3c2afb8b978a4ddf6853f5e6e9e16",
+      "bytes": 896
+    },
+    {
+      "name": "README.md",
+      "sha256": "ae82bdf2def85f4ba23f6e5371fd052f80f297c4d740eed745662dd592c4c303",
+      "bytes": 1037
+    },
+    {
+      "name": "README.zh-CN.md",
+      "sha256": "bfb3c26a7b445fc67bf0903a2740f357300dd0b96dc6c76c9863fd55a3e00625",
+      "bytes": 5178
+    },
+    {
+      "name": "SKILL.md",
+      "sha256": "92151ccc51fdcd2a6823394d62834dd780415839f74838ce70eae28c16efc447",
+      "bytes": 9805
+    },
+    {
+      "name": "TEST_REPORT.md",
+      "sha256": "ff4b1ebfbadf67af2a3f83bf930727db37e5e002ff818e971ef77711e5dd2dff",
+      "bytes": 6040
+    },
+    {
+      "name": "assets/check_report.example.py",
+      "sha256": "189d8141f69e0d483724967924d9b4f58dfef2cf5146d2e349b1b864621b9bf1",
+      "bytes": 692
+    },
+    {
+      "name": "assets/evals.example.json",
+      "sha256": "8a3fb4736aa518be5f7e093ee84ffc19b2b9f85777b166efc9772df78c6b98ff",
+      "bytes": 962
+    },
+    {
+      "name": "assets/industrial/.env.example",
+      "sha256": "4e00f78827b59bb194954329bf30ae20bbad0564c285b83bfd1314ba9be87cc1",
+      "bytes": 18
+    },
+    {
+      "name": "assets/industrial/SKILL.template.md",
+      "sha256": "4c889bebba71b55ca67ecbf15d09d3082c39717cb11fe583dcc8c46575b0fa8a",
+      "bytes": 1291
+    },
+    {
+      "name": "assets/industrial/assets/catalog.json",
+      "sha256": "2d7dd55eea692dc693cd08584693026d5051d14c4aeedbef967282f00474d5ae",
+      "bytes": 334
+    },
+    {
+      "name": "assets/industrial/config/profiles/brief.json",
+      "sha256": "00418039eca7694665c342c88359b92779d61148296956de06d659c1ff7fa4d1",
+      "bytes": 27
+    },
+    {
+      "name": "assets/industrial/config/profiles/full.json",
+      "sha256": "5b5b6198c67efac453ca6ec094af6cb144d737f6e3c841bcb843605a7d2158db",
+      "bytes": 37
+    },
+    {
+      "name": "assets/industrial/manifest.yaml",
+      "sha256": "f15dcfc229c1c7a7893875856564b30c5911aa5705dd1a790c16d77285839d79",
+      "bytes": 521
+    },
+    {
+      "name": "assets/industrial/schemas/migration.schema.json",
+      "sha256": "2b72bcd33954f5475cba9ba04e7e36078b612538ed903d2636477ae0ffe1bcc9",
+      "bytes": 382
+    },
+    {
+      "name": "assets/industrial/skill.lock",
+      "sha256": "9f8c45a820d66933a1b0ce6d82b4b4ab53885a506063b8d7a51db0ea089e9095",
+      "bytes": 377
+    },
+    {
+      "name": "assets/industrial/skillctl",
+      "sha256": "256688bce672312ea9111302d8c64392e52acb981bda64f3d022d604f1b06983",
+      "bytes": 9453
+    },
+    {
+      "name": "assets/target-skill.stub.md",
+      "sha256": "f4311d0f7a95071a66cd50bfdbdf8782c0840b4800b5b95815fe3efd504df510",
+      "bytes": 306
+    },
+    {
+      "name": "references/cases/ASCEND-001.json",
+      "sha256": "ac7c1eb524a12cbe45053ad30f5ed95225a7e347de525f7bf78ea7b11f9b414c",
+      "bytes": 721
+    },
+    {
+      "name": "references/contracts.md",
+      "sha256": "943e1d9aa7a2b59379abf7765a1e22793da3e84526dc71bbfd3127ba71ba849f",
+      "bytes": 2352
+    },
+    {
+      "name": "references/decision.md",
+      "sha256": "1921eac09087402542105d7799dac4094d1539cf7d69f9b6d5b80b78e8150708",
+      "bytes": 1550
+    },
+    {
+      "name": "references/evaluation.md",
+      "sha256": "d4578941ef0044c3faf56e2df683309f07274e06ccc650295e96a1ba68ee5eb3",
+      "bytes": 5145
+    },
+    {
+      "name": "references/evolution.md",
+      "sha256": "ab4da9b6881e908467adf82fcdcf05283c19b09252c354f966b96cfdca835bb3",
+      "bytes": 3109
+    },
+    {
+      "name": "references/industrial.md",
+      "sha256": "c799e4a3ee8734ccfc6e4d475e94fc7e5902c512953ae55e2271d8c17d9e06d1",
+      "bytes": 7281
+    },
+    {
+      "name": "references/sources.md",
+      "sha256": "82c77fa0efcc4bf446d51048604e47243d3d9ac44afd342bc7458aa66ff2dcdd",
+      "bytes": 2624
+    },
+    {
+      "name": "scripts/benchmark.py",
+      "sha256": "3cfd49fd2d45bb774b88b8d124cf6c9d5a3522e9d822485d25e96a48d30325bf",
+      "bytes": 3741
+    },
+    {
+      "name": "scripts/blind_ab.py",
+      "sha256": "4b4358011c1f252a1f962a512c0eb6815be2c6752c5e8736c3a786e96ceca6b0",
+      "bytes": 3269
+    },
+    {
+      "name": "scripts/forge.py",
+      "sha256": "5f0d989623d2ad54fbe03e3d4a8336c812cb1954591df6fc04ae75be7fec846b",
+      "bytes": 32160
+    },
+    {
+      "name": "scripts/industrial.py",
+      "sha256": "1f5c8f89d48b63e12835c96f9299dce5e380d5186ce41a6c57c033986b7f948b",
+      "bytes": 5876
+    },
+    {
+      "name": "scripts/scorecard.py",
+      "sha256": "1bd59c77480c91209e3ef7df83a4e0e35337aef26a912d5e0a160d8528eedd0c",
+      "bytes": 2375
+    },
+    {
+      "name": "tests/agent-pressure-cases.md",
+      "sha256": "f32681b44bcc1e49f8fbbcd050c0f5ad5b83cabd0ca2b9c4e92dfcf87b0c5234",
+      "bytes": 2706
+    },
+    {
+      "name": "tests/test_benchmark.py",
+      "sha256": "c5a6e798e0438f53008e27e644bbf1c48f9c9dba26c0617ce003e857dc2ec948",
+      "bytes": 2005
+    },
+    {
+      "name": "tests/test_forge.py",
+      "sha256": "77aa93aa0a28287684ff555d5282ecb22bdfc1571a48e6be3bcdee323d0fb7b3",
+      "bytes": 12251
+    },
+    {
+      "name": "tests/test_industrial.py",
+      "sha256": "421e95762e96945e6790ad5e310517109326a5ad09610f2a45ca6d93f6e153dd",
+      "bytes": 5971
+    },
+    {
+      "name": "tests/test_scorecard.py",
+      "sha256": "b32a183cdb0d1860f78209a7e0e89bb6e53f2b83196c9a8407c973bbb41a8b10",
+      "bytes": 799
+    }
+  ]
+}

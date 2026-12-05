@@ -1,0 +1,12 @@
+{
+  "manifest_version": 1,
+  "name": "case-catalog",
+  "version": "0.1.0",
+  "description": "按 ID 检索部署案例及其证据等级",
+  "compatibility": {"os": "Linux", "python": ">=3.9", "backend": "cpu"},
+  "dependencies": [],
+  "entrypoint": "skillctl",
+  "capabilities": ["discover","doctor","init","deploy","validate","lookup","export","import","rollback"],
+  "permissions": {"network": false, "root": false, "filesystem": [".skillrun", "explicit export file"]},
+  "evolution": {"automatic_promotion": false}
+}

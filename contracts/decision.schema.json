@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tradedesk.local/contracts/decision.schema.json",
+  "title": "TradeFeasibilityDecision",
+  "description": "交易可行性决策 v1。verdict 只能由规则引擎产生，LLM 不得写入。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "decision_id",
+    "inquiry_id",
+    "party_id",
+    "verdict",
+    "risk_score",
+    "risk_band",
+    "dimension_scores",
+    "hard_stops",
+    "conditions",
+    "missing_evidence",
+    "rule_engine_version",
+    "evidence_snapshot_id",
+    "created_at"
+  ],
+  "properties": {
+    "decision_id": { "type": "string", "pattern": "^dec_[A-Za-z0-9]+$" },
+    "inquiry_id": { "type": "string", "pattern": "^inq_[A-Za-z0-9]+$" },
+    "party_id": { "type": "string", "pattern": "^pty_[A-Za-z0-9]+$" },
+    "verdict": {
+      "type": "string",
+      "enum": ["proceed", "proceed_with_conditions", "manual_review", "decline"]
+    },
+    "status": {
+      "type": "string",
+      "enum": ["auto_proposed", "confirmed", "overridden"],
+      "default": "auto_proposed"
+    },
+    "risk_score": { "type": "number", "minimum": 0, "maximum": 100 },
+    "risk_band": { "type": "string", "enum": ["low", "medium", "high", "critical"] },
+    "dimension_scores": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["identity", "compliance", "contactability", "financial", "technical"],
+      "properties": {
+        "identity": { "$ref": "#/$defs/scoreOrNull" },
+        "compliance": { "$ref": "#/$defs/scoreOrNull" },
+        "contactability": { "$ref": "#/$defs/scoreOrNull" },
+        "financial": { "$ref": "#/$defs/scoreOrNull" },
+        "technical": { "$ref": "#/$defs/scoreOrNull" }
+      }
+    },
+    "hard_stops": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["rule_id", "severity", "message"],
+        "properties": {
+          "rule_id": { "type": "string", "pattern": "^HS-[0-9]{2}$" },
+          "severity": { "type": "string", "enum": ["critical", "high", "medium"] },
+          "message": { "type": "string", "minLength": 4 },
+          "evidence_ids": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "conditions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "description"],
+        "properties": {
+          "code": { "type": "string", "pattern": "^COND_[A-Z_]+$" },
+          "description": { "type": "string", "minLength": 4 },
+          "evidence_ids": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "missing_evidence": {
+      "type": "array",
+      "items": { "type": "string", "description": "如 compliance:sanctions、identity:whois" }
+    },
+    "narrative": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lang", "summary"],
+      "properties": {
+        "lang": { "type": "string", "enum": ["zh", "en"] },
+        "summary": { "type": "string", "minLength": 10 },
+        "key_points": { "type": "array", "items": { "type": "string" } },
+        "generated_by": { "type": "string" }
+      }
+    },
+    "rule_engine_version": { "type": "string", "pattern": "^rules-[0-9]+\\.[0-9]+\\.[0-9]+$" },
+    "evidence_snapshot_id": { "type": "string", "pattern": "^snap_[A-Za-z0-9]+$" },
+    "created_at": { "type": "string", "format": "date-time" },
+    "reviewed_by": { "type": ["string", "null"] },
+    "review_reason": { "type": ["string", "null"], "minLength": 10 }
+  },
+  "$defs": {
+    "scoreOrNull": {
+      "oneOf": [
+        { "type": "number", "minimum": 0, "maximum": 100 },
+        { "type": "null", "description": "该维度证据缺失，按剩余权重归一" }
+      ]
+    }
+  }
+}

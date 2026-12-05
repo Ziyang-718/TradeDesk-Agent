@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "task_family": "binary_classification",
+  "estimand": "Probability in held-out patients",
+  "target": "disease",
+  "units": "probability",
+  "validation": {
+    "scheme": "grouped CV",
+    "independent_unit": "patient",
+    "aggregation": "mean_fold",
+    "weighting": "equal patients",
+    "n": 25,
+    "selection_scope": "inner folds only"
+  },
+  "features": [
+    {
+      "name": "age",
+      "role": "predictor",
+      "availability": "before diagnosis",
+      "fit_scope": "training fold only"
+    }
+  ],
+  "metrics": [
+    {
+      "name": "log_loss",
+      "value": 0.7,
+      "baseline": 0.6,
+      "direction": "minimize",
+      "unit": "nats per patient",
+      "threshold_policy": "not applicable"
+    }
+  ],
+  "uncertainty": "conditional bootstrap; excludes model selection uncertainty",
+  "limitations": [
+    "No external hospital validation"
+  ]
+}

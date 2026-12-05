@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object", "additionalProperties": false,
+  "required": ["format","name","version","profile","deployment_sha256"],
+  "properties": {"format":{"const":1},"name":{"type":"string"},"version":{"type":"string"},"profile":{"enum":["brief","full"]},"deployment_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"}}
+}

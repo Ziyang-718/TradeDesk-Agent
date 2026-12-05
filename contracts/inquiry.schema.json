@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tradedesk.local/contracts/inquiry.schema.json",
+  "title": "Inquiry",
+  "description": "询盘实体 v1，含 LLM 抽取结果。所有金额使用字符串化 Decimal + ISO 货币码。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["inquiry_id", "channel", "received_at", "status", "language"],
+  "properties": {
+    "inquiry_id": { "type": "string", "pattern": "^inq_[A-Za-z0-9]+$" },
+    "channel": { "type": "string", "enum": ["email", "whatsapp", "web_form", "manual", "other"] },
+    "external_id": { "type": ["string", "null"] },
+    "received_at": { "type": "string", "format": "date-time" },
+    "language": { "type": "string", "enum": ["zh", "en", "es", "fr", "de", "ru", "ar", "other"] },
+    "status": {
+      "type": "string",
+      "enum": ["received", "parsing", "parsed", "parse_failed", "drafted", "in_review", "sent", "closed"]
+    },
+    "buyer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "party_id": { "type": ["string", "null"] },
+        "email": { "type": ["string", "null"], "format": "email" },
+        "domain": { "type": ["string", "null"] },
+        "company_name": { "type": ["string", "null"] },
+        "contact_name": { "type": ["string", "null"] },
+        "country": { "type": ["string", "null"], "description": "ISO 3166-1 alpha-2" },
+        "phone": { "type": ["string", "null"] }
+      }
+    },
+    "extracted": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["confidence"],
+      "properties": {
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["raw_text"],
+            "properties": {
+              "raw_text": { "type": "string" },
+              "sku": { "type": ["string", "null"] },
+              "product_name": { "type": ["string", "null"] },
+              "quantity": { "type": ["number", "null"] },
+              "unit": { "type": ["string", "null"] },
+              "target_price": {
+                "oneOf": [
+                  { "type": "null" },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["amount", "currency"],
+                    "properties": {
+                      "amount": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]{1,4})?$" },
+                      "currency": { "type": "string", "pattern": "^[A-Z]{3}$" }
+                    }
+                  }
+                ]
+              },
+              "certifications": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        },
+        "incoterms": { "type": ["string", "null"], "enum": ["EXW", "FOB", "CIF", "CFR", "DDP", "DAP", "FCA", null] },
+        "destination_country": { "type": ["string", "null"] },
+        "required_by": { "type": ["string", "null"], "format": "date" },
+        "payment_terms_requested": { "type": ["string", "null"] },
+        "special_requirements": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "thread_id": { "type": ["string", "null"] },
+    "current_decision_id": { "type": ["string", "null"] }
+  }
+}

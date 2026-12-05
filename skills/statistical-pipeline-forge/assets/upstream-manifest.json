@@ -1,0 +1,300 @@
+{
+  "schema_version": 1,
+  "integration_version": "0.4.0",
+  "retrieved_date": "2026-11-13",
+  "network_executed_upstream_code": false,
+  "downloaded_files": 54,
+  "sources": [
+    {
+      "repo": "K-Dense-AI/scientific-agent-skills",
+      "sha": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+      "license": {
+        "key": "mit",
+        "name": "MIT License",
+        "spdx_id": "MIT",
+        "url": "https://api.github.com/licenses/mit",
+        "node_id": "MDc6TGljZW5zZTEz"
+      },
+      "prefixes": [
+        "skills/statistical-analysis/",
+        "skills/statsmodels/",
+        "skills/exploratory-data-analysis/"
+      ],
+      "files": [
+        "LICENSE.md",
+        "skills/exploratory-data-analysis/SKILL.md",
+        "skills/exploratory-data-analysis/assets/report_template.md",
+        "skills/exploratory-data-analysis/references/bioinformatics_genomics_formats.md",
+        "skills/exploratory-data-analysis/references/chemistry_molecular_formats.md",
+        "skills/exploratory-data-analysis/references/general_scientific_formats.md",
+        "skills/exploratory-data-analysis/references/microscopy_imaging_formats.md",
+        "skills/exploratory-data-analysis/references/proteomics_metabolomics_formats.md",
+        "skills/exploratory-data-analysis/references/spectroscopy_analytical_formats.md",
+        "skills/exploratory-data-analysis/scripts/__init__.py",
+        "skills/exploratory-data-analysis/scripts/_capabilities.py",
+        "skills/exploratory-data-analysis/scripts/_common.py",
+        "skills/exploratory-data-analysis/scripts/_structured.py",
+        "skills/exploratory-data-analysis/scripts/_tabular.py",
+        "skills/exploratory-data-analysis/scripts/capability_manifest.py",
+        "skills/exploratory-data-analysis/scripts/distribution_sensitivity.py",
+        "skills/exploratory-data-analysis/scripts/eda_analyzer.py",
+        "skills/exploratory-data-analysis/scripts/image_inspector.py",
+        "skills/exploratory-data-analysis/scripts/missingness_leakage_audit.py",
+        "skills/exploratory-data-analysis/scripts/report_scaffold.py",
+        "skills/exploratory-data-analysis/scripts/sequence_inspector.py",
+        "skills/exploratory-data-analysis/scripts/tabular_profile.py",
+        "skills/statistical-analysis/SKILL.md",
+        "skills/statistical-analysis/references/assumptions_and_diagnostics.md",
+        "skills/statistical-analysis/references/bayesian_statistics.md",
+        "skills/statistical-analysis/references/effect_sizes_and_power.md",
+        "skills/statistical-analysis/references/reporting_standards.md",
+        "skills/statistical-analysis/references/test_selection_guide.md",
+        "skills/statistical-analysis/scripts/assumption_checks.py",
+        "skills/statsmodels/SKILL.md",
+        "skills/statsmodels/references/discrete_choice.md",
+        "skills/statsmodels/references/glm.md",
+        "skills/statsmodels/references/linear_models.md",
+        "skills/statsmodels/references/model_selection.md",
+        "skills/statsmodels/references/modeling_capabilities.md",
+        "skills/statsmodels/references/quick_start_guide.md",
+        "skills/statsmodels/references/review.md",
+        "skills/statsmodels/references/stats_diagnostics.md",
+        "skills/statsmodels/references/time_series.md"
+      ]
+    },
+    {
+      "repo": "anthropics/knowledge-work-plugins",
+      "sha": "02717ef04446b6ef5aa4b8af15bb536d79f42ed0",
+      "license": {
+        "key": "apache-2.0",
+        "name": "Apache License 2.0",
+        "spdx_id": "Apache-2.0",
+        "url": "https://api.github.com/licenses/apache-2.0",
+        "node_id": "MDc6TGljZW5zZTI="
+      },
+      "prefixes": [
+        "data/skills/statistical-analysis/",
+        "data/skills/explore-data/",
+        "data/skills/validate-data/"
+      ],
+      "files": [
+        "LICENSE",
+        "data/skills/explore-data/SKILL.md",
+        "data/skills/statistical-analysis/SKILL.md",
+        "data/skills/validate-data/SKILL.md"
+      ]
+    },
+    {
+      "repo": "danielrosehill/Claude-Data-Wrangler-plugin",
+      "sha": "c2189e63b2a1bc51e059e3ab56a22ce1fddb4a08",
+      "license": {
+        "key": "mit",
+        "name": "MIT License",
+        "spdx_id": "MIT",
+        "url": "https://api.github.com/licenses/mit",
+        "node_id": "MDc6TGljZW5zZTEz"
+      },
+      "prefixes": [
+        "skills/data-cleanliness-scan/"
+      ],
+      "files": [
+        "LICENSE",
+        "skills/data-cleanliness-scan/SKILL.md"
+      ]
+    },
+    {
+      "repo": "JayRHa/agent-skills",
+      "sha": "f9a456bf34c297bd23fb234f410ec9b239ebed14",
+      "license": {
+        "key": "mit",
+        "name": "MIT License",
+        "spdx_id": "MIT",
+        "url": "https://api.github.com/licenses/mit",
+        "node_id": "MDc6TGljZW5zZTEz"
+      },
+      "prefixes": [
+        "pandas-data-cleaning/"
+      ],
+      "files": [
+        "LICENSE",
+        "pandas-data-cleaning/SKILL.md",
+        "pandas-data-cleaning/examples/clean_messy_sales.md",
+        "pandas-data-cleaning/references/cleaning-checklist.md",
+        "pandas-data-cleaning/references/dtype-conversion.md",
+        "pandas-data-cleaning/references/outliers-and-reshaping.md",
+        "pandas-data-cleaning/scripts/clean_pipeline.py",
+        "pandas-data-cleaning/scripts/profile_data.py",
+        "pandas-data-cleaning/templates/cleaning_report.md"
+      ]
+    }
+  ],
+  "files": [
+    {
+      "repo": "K-Dense-AI/scientific-agent-skills",
+      "path": "LICENSE.md",
+      "sha256": "09b02a3c9df3053c55531d503357a9c7cde275970e6c3ceaa1ddf5f0e90b40c1",
+      "bytes": 1068,
+      "snapshot": "assets/upstream/K-Dense-AI/scientific-agent-skills/LICENSE.md",
+      "modified": false
+    },
+    {
+      "repo": "K-Dense-AI/scientific-agent-skills",
+      "path": "skills/exploratory-data-analysis/SKILL.md",
+      "sha256": "955c4cefa49106dd03b55cbd62603bab2d2fb678e627dd452ba62040c7128484",
+      "bytes": 14722,
+      "snapshot": "assets/upstream/K-Dense-AI/scientific-agent-skills/skills/exploratory-data-analysis/SKILL.source.md",
+      "modified": false
+    },
+    {
+      "repo": "K-Dense-AI/scientific-agent-skills",
+      "path": "skills/exploratory-data-analysis/references/general_scientific_formats.md",
+      "sha256": "42bcf3389bbd78e426dd41139208517f3f78bdc17e068a1eb3a984d2f2487320",
+      "bytes": 12276,
+      "snapshot": "assets/upstream/K-Dense-AI/scientific-agent-skills/skills/exploratory-data-analysis/references/general_scientific_formats.md",
+      "modified": false
+    },
+    {
+      "repo": "K-Dense-AI/scientific-agent-skills",
+      "path": "skills/statistical-analysis/SKILL.md",
+      "sha256": "e112848726b3713267cac65e4e2c15491a0a26ee1ed628db01195f7e43f97997",
+      "bytes": 23585,
+      "snapshot": "assets/upstream/K-Dense-AI/scientific-agent-skills/skills/statistical-analysis/SKILL.source.md",
+      "modified": false
+    },
+    {
+      "repo": "K-Dense-AI/scientific-agent-skills",
+      "path": "skills/statistical-analysis/references/assumptions_and_diagnostics.md",
+      "sha256": "6e1ebc110c092845b93e5c6d28f38c8a990780105ba1865f0bd47c007620b073",
+      "bytes": 14654,
+      "snapshot": "assets/upstream/K-Dense-AI/scientific-agent-skills/skills/statistical-analysis/references/assumptions_and_diagnostics.md",
+      "modified": false
+    },
+    {
+      "repo": "K-Dense-AI/scientific-agent-skills",
+      "path": "skills/statistical-analysis/references/bayesian_statistics.md",
+      "sha256": "34d62e1b20dd82a11497be40e07c93e4fdb555d56e4944e200f881c1b7629cbf",
+      "bytes": 14557,
+      "snapshot": "assets/upstream/K-Dense-AI/scientific-agent-skills/skills/statistical-analysis/references/bayesian_statistics.md",
+      "modified": false
+    },
+    {
+      "repo": "K-Dense-AI/scientific-agent-skills",
+      "path": "skills/statistical-analysis/references/effect_sizes_and_power.md",
+      "sha256": "5e1321c9058b2931a1bd2a753c7a8f4295f58274412d62e99a34eabd478e42b2",
+      "bytes": 20907,
+      "snapshot": "assets/upstream/K-Dense-AI/scientific-agent-skills/skills/statistical-analysis/references/effect_sizes_and_power.md",
+      "modified": false
+    },
+    {
+      "repo": "K-Dense-AI/scientific-agent-skills",
+      "path": "skills/statistical-analysis/references/reporting_standards.md",
+      "sha256": "0a30a1bec63231c94c9c285977acaa4218c50a34c8385857d18f62c61ac817b7",
+      "bytes": 21469,
+      "snapshot": "assets/upstream/K-Dense-AI/scientific-agent-skills/skills/statistical-analysis/references/reporting_standards.md",
+      "modified": false
+    },
+    {
+      "repo": "K-Dense-AI/scientific-agent-skills",
+      "path": "skills/statistical-analysis/references/test_selection_guide.md",
+      "sha256": "e72e00b6ebe9450e5e84849503db223c4908a8d9a68c3b87cf0ab8ec3254fe83",
+      "bytes": 6950,
+      "snapshot": "assets/upstream/K-Dense-AI/scientific-agent-skills/skills/statistical-analysis/references/test_selection_guide.md",
+      "modified": false
+    },
+    {
+      "repo": "anthropics/knowledge-work-plugins",
+      "path": "LICENSE",
+      "sha256": "a6946284993aeec75c7d75906064b66210c46051e562077efb30eb6dcfe72e26",
+      "bytes": 11607,
+      "snapshot": "assets/upstream/anthropics/knowledge-work-plugins/LICENSE",
+      "modified": false
+    },
+    {
+      "repo": "anthropics/knowledge-work-plugins",
+      "path": "data/skills/explore-data/SKILL.md",
+      "sha256": "af7590fa616360259da712b5ede5f79b817beb854c47a465f95774354988e8a2",
+      "bytes": 11520,
+      "snapshot": "assets/upstream/anthropics/knowledge-work-plugins/data/skills/explore-data/SKILL.source.md",
+      "modified": false
+    },
+    {
+      "repo": "anthropics/knowledge-work-plugins",
+      "path": "data/skills/statistical-analysis/SKILL.md",
+      "sha256": "91a15cfc144efffcd622b09827362a73993a3ff30e3a78114801832477c9f8a0",
+      "bytes": 10434,
+      "snapshot": "assets/upstream/anthropics/knowledge-work-plugins/data/skills/statistical-analysis/SKILL.source.md",
+      "modified": false
+    },
+    {
+      "repo": "anthropics/knowledge-work-plugins",
+      "path": "data/skills/validate-data/SKILL.md",
+      "sha256": "1e424822043480375b80aef9416227b1c8083af749ca536568716265f79ca54b",
+      "bytes": 14916,
+      "snapshot": "assets/upstream/anthropics/knowledge-work-plugins/data/skills/validate-data/SKILL.source.md",
+      "modified": false
+    },
+    {
+      "repo": "danielrosehill/Claude-Data-Wrangler-plugin",
+      "path": "LICENSE",
+      "sha256": "f7c398d2d7e2a0aa1236bbff8b1424a41f212fc387d1b75064b3287f0055777c",
+      "bytes": 1072,
+      "snapshot": "assets/upstream/danielrosehill/Claude-Data-Wrangler-plugin/LICENSE",
+      "modified": false
+    },
+    {
+      "repo": "danielrosehill/Claude-Data-Wrangler-plugin",
+      "path": "skills/data-cleanliness-scan/SKILL.md",
+      "sha256": "a6ed7848e3aaccc10655917a44802828bbb2dfc6ac1bf992517269cae7f1a782",
+      "bytes": 4448,
+      "snapshot": "assets/upstream/danielrosehill/Claude-Data-Wrangler-plugin/skills/data-cleanliness-scan/SKILL.source.md",
+      "modified": false
+    },
+    {
+      "repo": "JayRHa/agent-skills",
+      "path": "LICENSE",
+      "sha256": "630940e0b757ab435231211c5e503dc40919a8c3f78ce16f45374123efadb91d",
+      "bytes": 1072,
+      "snapshot": "assets/upstream/JayRHa/agent-skills/LICENSE",
+      "modified": false
+    },
+    {
+      "repo": "JayRHa/agent-skills",
+      "path": "pandas-data-cleaning/SKILL.md",
+      "sha256": "294680269b0485237e2016162603bb88d623d060bea34fdc9e7743aca0665e06",
+      "bytes": 8082,
+      "snapshot": "assets/upstream/JayRHa/agent-skills/pandas-data-cleaning/SKILL.source.md",
+      "modified": false
+    },
+    {
+      "repo": "JayRHa/agent-skills",
+      "path": "pandas-data-cleaning/references/cleaning-checklist.md",
+      "sha256": "59e3b0bf56c0c63f1017f7827b84d0eefba0363e46d429bc2f2693d0785a1cf8",
+      "bytes": 3754,
+      "snapshot": "assets/upstream/JayRHa/agent-skills/pandas-data-cleaning/references/cleaning-checklist.md",
+      "modified": false
+    },
+    {
+      "repo": "JayRHa/agent-skills",
+      "path": "pandas-data-cleaning/references/dtype-conversion.md",
+      "sha256": "d9ddb43f50e6c70f1096d0a3c14dc383b252856d8511451023857edcdd7b2fbe",
+      "bytes": 3018,
+      "snapshot": "assets/upstream/JayRHa/agent-skills/pandas-data-cleaning/references/dtype-conversion.md",
+      "modified": false
+    },
+    {
+      "repo": "JayRHa/agent-skills",
+      "path": "pandas-data-cleaning/references/outliers-and-reshaping.md",
+      "sha256": "b0eaab35eac715e4f7b2f4b46cc5fd25cca3b304e96478c23ad338686ab9e42b",
+      "bytes": 2993,
+      "snapshot": "assets/upstream/JayRHa/agent-skills/pandas-data-cleaning/references/outliers-and-reshaping.md",
+      "modified": false
+    }
+  ],
+  "reference_only": [
+    {
+      "repo": "K-Dense-AI/scientific-agent-skills",
+      "path": "skills/statsmodels",
+      "reason": "SKILL frontmatter declares BSD-3-Clause while repository LICENSE is MIT; reviewed for routing only, do not redistribute this subtree until clarified"
+    }
+  ]
+}

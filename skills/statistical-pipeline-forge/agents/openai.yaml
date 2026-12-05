@@ -1,0 +1,15 @@
+interface:
+  display_name: 统计建模 Pipeline Forge
+  short_description: 按契约组装统计流程，检查预测时点与标签沿袭，保留可视化和运行证据
+  default_prompt: Use $statistical-pipeline-forge to build a reproducible Python/R
+    statistical pipeline with explicit prediction information sets, point-in-time
+    checks, held-out evaluation, and visual evidence.
+  icon_small: assets/icon.svg
+  icon_large: assets/icon.svg
+policy:
+  products:
+  - chatgpt
+  - codex
+  - api
+  - atlas
+  allow_implicit_invocation: true

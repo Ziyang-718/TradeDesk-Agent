@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "version": "0.1.0",
+  "dependencies": [],
+  "files": {
+    "assets/catalog.json": "2d7dd55eea692dc693cd08584693026d5051d14c4aeedbef967282f00474d5ae",
+    "config/profiles/brief.json": "00418039eca7694665c342c88359b92779d61148296956de06d659c1ff7fa4d1",
+    "config/profiles/full.json": "5b5b6198c67efac453ca6ec094af6cb144d737f6e3c841bcb843605a7d2158db"
+  }
+}

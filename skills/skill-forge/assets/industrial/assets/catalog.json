@@ -1,0 +1,4 @@
+[
+  {"id":"ASCEND-001","status":"observed","summary":"场景记录：Atlas A2，vLLM-Ascend 0.32rc1，PD 分离启动时出现 aclrtHostRegisterV2 207001。根因待验证。"},
+  {"id":"DEMO-001","status":"hypothesis","summary":"演示假设：缩短输出字段可能降低上下游传输量。需要用同一批查询验证。"}
+]

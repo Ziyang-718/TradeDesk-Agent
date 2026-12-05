@@ -1,0 +1,12 @@
+{
+  "case_id": "ASCEND-001",
+  "source": "用户提供的现场现象，未附原始日志",
+  "status": "observed",
+  "environment": {"accelerator":"Atlas A2","framework":"vLLM-Ascend","version":"0.32rc1","topology":"PD 分离"},
+  "symptoms": ["aclrtHostRegisterV2", "207001"],
+  "root_cause": {"status":"hypothesis","description":"驱动、运行时和容器组合的兼容性是待检假设。"},
+  "remedy": null,
+  "verification": {"status":"pending","method":"记录驱动、CANN、容器 digest 和拓扑；保留同一请求，只改变一个版本因素；重复启动并完成一次实际推理。"},
+  "evidence_refs": [],
+  "invalidation": "容器、驱动、型号或框架版本变化后重新验证。"
+}

@@ -1,0 +1,7 @@
+.skillforge/
+.env
+.env.*
+!.env.example
+.skillrun/
+__pycache__/
+*.pyc

@@ -1,0 +1,235 @@
+#!/usr/bin/env python3
+"""Local lifecycle for the offline engineering case catalogue (Linux/POSIX)."""
+import argparse
+import contextlib
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import shutil
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parent
+STATE = ROOT / '.skillrun'
+FORMAT = 1
+PROFILES = ('full', 'brief')
+STATUSES = ('hypothesis', 'observed', 'verified', 'reproduced', 'deprecated')
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def json_bytes(value):
+    return (json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2) + '\n').encode()
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def read_json(path):
+    return json.loads(path.read_bytes())
+
+
+def package():
+    manifest = read_json(ROOT / 'manifest.yaml')  # JSON is also YAML 1.2
+    lock = read_json(ROOT / 'skill.lock')
+    require(lock['format'] == FORMAT and lock['version'] == manifest['version'], 'manifest/lock mismatch')
+    required = {'assets/catalog.json', 'config/profiles/full.json', 'config/profiles/brief.json'}
+    require(set(lock['files']) == required, 'unexpected lock inventory')
+    for name, expected in lock['files'].items():
+        require(digest((ROOT / name).read_bytes()) == expected, f'locked input changed: {name}')
+    require(manifest.get('dependencies') == [] and lock.get('dependencies') == [],
+            'this CPU catalogue adapter supports zero external dependencies')
+    return manifest
+
+
+def settings(override):
+    values = {}
+    path = ROOT / '.env'
+    if path.exists():
+        for line in path.read_text().splitlines():
+            line = line.strip()
+            if line and not line.startswith('#'):
+                key, sep, val = line.partition('=')
+                require(sep and key.strip() == 'CASE_PROFILE', 'expected CASE_PROFILE=value in .env')
+                values[key.strip()] = val.strip()
+    profile = override or os.environ.get('CASE_PROFILE', values.get('CASE_PROFILE', 'full'))
+    require(profile in PROFILES, 'unknown profile')
+    return profile
+
+
+def validate_rows(rows):
+    require(isinstance(rows, list) and rows, 'catalogue must contain cases')
+    ids = set()
+    for row in rows:
+        require(isinstance(row, dict) and set(row) == {'id', 'status', 'summary'}, 'invalid case fields')
+        require(isinstance(row['id'], str) and re.fullmatch(r'[A-Z0-9-]{1,64}', row['id'])
+                and row['id'] not in ids, 'invalid or duplicate case ID')
+        require(row['status'] in STATUSES and isinstance(row['summary'], str) and row['summary'].strip(),
+                'invalid case evidence')
+        ids.add(row['id'])
+
+
+def desired(profile):
+    manifest = package()
+    rows = read_json(ROOT / 'assets/catalog.json')
+    fields = read_json(ROOT / f'config/profiles/{profile}.json')['fields']
+    runtime_files = ('skillctl', 'manifest.yaml', 'skill.lock', 'schemas/migration.schema.json')
+    runtime_hash = digest(json_bytes({name: digest((ROOT / name).read_bytes()) for name in runtime_files}))
+    payload = {'runtime_sha256': runtime_hash, 'name': manifest['name'], 'version': manifest['version'], 'profile': profile,
+               'fields': fields, 'cases': rows}
+    check_payload(payload)
+    return {'data': payload, 'sha256': digest(json_bytes(payload))}
+
+
+def check_payload(payload):
+    require(payload['profile'] in PROFILES, 'invalid deployed profile')
+    fields = payload['fields']
+    require(isinstance(fields, list) and 'id' in fields and 'status' in fields
+            and len(fields) == len(set(fields)) and set(fields) <= {'id', 'status', 'summary'}, 'invalid projection')
+    validate_rows(payload['cases'])
+
+
+def check_snapshot(snapshot):
+    require(snapshot and digest(json_bytes(snapshot['data'])) == snapshot['sha256'], 'snapshot integrity failure')
+    check_payload(snapshot['data'])
+
+
+def load_state():
+    path = STATE / 'state.json'
+    if not path.exists():
+        return {'format': FORMAT, 'current': None, 'previous': None}
+    state = read_json(path)
+    require(state['format'] == FORMAT, 'unsupported local state')
+    check_snapshot(state['current'])
+    if state['previous'] is not None:
+        check_snapshot(state['previous'])
+    return state
+
+
+@contextlib.contextmanager
+def transaction(write):
+    require(not STATE.is_symlink() and not (STATE / 'state.json').is_symlink(), 'runtime path must be local')
+    if write:
+        STATE.mkdir(mode=0o700, exist_ok=True)
+    if not STATE.exists():
+        yield
+        return
+    fd = os.open(STATE, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX if write else fcntl.LOCK_SH)
+        yield
+    finally:
+        os.close(fd)
+
+
+def atomic_write(path, value, *, exclusive=False):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+        tmp = Path(f.name)
+        try:
+            f.write(json_bytes(value))
+            f.flush()
+            os.fsync(f.fileno())
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
+    try:
+        if exclusive:
+            os.link(tmp, path)
+        else:
+            os.replace(tmp, path)
+        fd = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def transfer(data):
+    return {'format': FORMAT, 'name': data['name'], 'version': data['version'],
+            'profile': data['profile'], 'deployment_sha256': digest(json_bytes(data))}
+
+
+def execute(args):
+    action = args.action
+    if action == 'discover':
+        return {'os': platform.system(), 'arch': platform.machine(), 'python': platform.python_version(),
+                'tools_on_path': {name: bool(shutil.which(name)) for name in ('npu-smi', 'nvidia-smi')},
+                'backend_used': 'cpu'}
+    if action in ('doctor', 'init', 'deploy'):
+        candidate = desired(settings(getattr(args, 'profile', None)))
+        if action == 'doctor':
+            return {'ok': True, 'name': candidate['data']['name'], 'profile': candidate['data']['profile']}
+    if action == 'import':
+        require(args.bundle.stat().st_size <= 8192, 'migration document too large')
+        data = read_json(args.bundle)
+        require(isinstance(data, dict) and data.get('profile') in PROFILES, 'invalid migration profile')
+        candidate = desired(data['profile'])
+        require(json_bytes(data) == json_bytes(transfer(candidate['data'])), 'migration requires identical package and payload')
+    write = action in ('init', 'deploy', 'import', 'rollback') and not getattr(args, 'dry_run', False)
+    with transaction(write):
+        if action == 'init':
+            return {'ready': True, 'runtime': '.skillrun', 'dry_run': args.dry_run}
+        state = load_state()
+        current = state['current']
+        if action in ('deploy', 'import', 'rollback'):
+            if action == 'rollback':
+                candidate = state['previous']
+                require(candidate is not None, 'no previous revision')
+            changed = candidate != current
+            if changed and write:
+                # Commit the previous and current snapshots together after semantic validation.
+                atomic_write(STATE / 'state.json', {'format': FORMAT, 'current': candidate,
+                                                   'previous': None if action == 'rollback' else current})
+            return {'changed': changed, 'dry_run': args.dry_run, 'revision': candidate['sha256'],
+                    'profile': candidate['data']['profile']}
+        require(current, 'deploy first')
+        data = current['data']
+        if action == 'export':
+            bundle = transfer(data)
+            atomic_write(args.output, bundle, exclusive=True)
+            return {'output': str(args.output), 'revision': current['sha256']}
+        if action == 'lookup':
+            row = next((r for r in data['cases'] if r['id'] == args.id), None)
+            require(row, 'case not found')
+            return {k: row[k] for k in data['fields']}
+        return {'ok': True, 'cases': len(data['cases']), 'revision': current['sha256'], 'profile': data['profile']}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest='action', required=True)
+    for name in ('discover', 'doctor', 'init', 'deploy', 'validate', 'lookup', 'export', 'import', 'rollback'):
+        p = sub.add_parser(name)
+        if name in ('init', 'deploy', 'import', 'rollback'):
+            p.add_argument('--dry-run', action='store_true')
+        if name in ('doctor', 'init', 'deploy'):
+            p.add_argument('--profile', choices=PROFILES)
+        if name == 'deploy':
+            p.add_argument('--auto', action='store_true', help='Preflight and validation are always included.')
+        if name == 'export':
+            p.add_argument('--output', required=True, type=Path)
+        if name == 'import':
+            p.add_argument('bundle', type=Path)
+        if name == 'lookup':
+            p.add_argument('id')
+    args = parser.parse_args()
+    try:
+        print(json.dumps(execute(args), ensure_ascii=False))
+    except (OSError, KeyError, ValueError, TypeError) as exc:
+        print(json.dumps({'ok': False, 'error': str(exc)}, ensure_ascii=False), file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
