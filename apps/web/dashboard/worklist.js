@@ -8,6 +8,7 @@
     ['manual_review', '人工复核'], ['decline', '建议拒绝'],
   ]);
   const verdictClasses = new Map([['proceed_with_conditions', 'conditions'], ['manual_review', 'review']]);
+  const dataModes = new Map([['fixture', '演示数据'], ['mixed', '混合数据'], ['live', '实际采集']]);
   const marks = new Map([['followup', '待跟进'], ['watch', '关注中']]);
   const savedPageSize = 25;
   const viewLimit = 250;
@@ -549,12 +550,14 @@
         title.rel = 'noopener noreferrer';
       }
       card.append(title, elem('p', citation.retrievedAt ? `获取于 ${citation.retrievedAt}` : '获取时间未知'), elem('p', citation.summary || '暂无摘要。'));
+      if (citation.isSimulated) card.append(elem('strong', '模拟证据', 'worklist-secondary'));
       if (citation.license || citation.validUntil || citation.collectorVersion) {
         card.append(elem('p', [citation.license && `许可 ${citation.license}`, citation.validUntil && `有效至 ${citation.validUntil}`, citation.collectorVersion && `采集器 ${citation.collectorVersion}`].filter(Boolean).join(' · '), 'worklist-secondary'));
       }
       for (const source of asList(citation.citations)) {
         const sourceDetails = elem('details', undefined, 'worklist-source-citation');
         sourceDetails.append(elem('summary', `${source.publisher || source.sourceUri || '引用来源'}${source.title ? ` · ${source.title}` : ''}`));
+        if (source.isSimulated) sourceDetails.append(elem('strong', '模拟引用', 'worklist-secondary'));
         if (source.quote) sourceDetails.append(elem('blockquote', source.quote));
         if (source.retrievedAt) sourceDetails.append(elem('p', `来源时间 ${source.retrievedAt}`));
         if (source.locator) sourceDetails.append(elem('p', `原文定位 ${source.locator}`));
@@ -593,6 +596,9 @@
     const [task, reason, action] = taskFor(item);
     const lead = elem('div', undefined, 'worklist-detail-lead');
     lead.append(verdictPill(item), elem('strong', task), elem('p', `${valueText(item.buyer)} · ${valueText(item.country)}`));
+    if (mode.value === 'sqlite') {
+      lead.append(elem('p', `决策数据 · ${dataModes.get(item.dataMode) || '来源未标记'}`, 'worklist-secondary'));
+    }
     lead.append(elem('p', `负责人 ${item.owner || '未分配'} · 截止 ${item.dueAt || '未设置'} · 复核 ${reviewLabel(item.reviewStatus)}`, 'worklist-secondary'));
     lead.append(elem('p', `风险分数 ${valueText(item.score)}`, 'worklist-secondary'));
     const reasons = detailList('关键原因', asList(item.hardStops).length ? item.hardStops : [reason], '暂无记录。', citations);
@@ -693,7 +699,10 @@
       appendCell(row, '询盘 / 买家', opener, elem('small', `${valueText(item.buyer)} · ${valueText(item.country)}`), elem('small', `${amount} · ${valueText(item.payment)}`, 'worklist-secondary'));
       appendCell(row, '收到日期', valueText(item.receivedAt).slice(0, 10));
       const [task, reason] = taskFor(item);
-      appendCell(row, '待办 / 原因', elem('strong', task, 'worklist-task'), elem('small', reason), verdictPill(item), elem('small', `分数 ${valueText(item.score)} · ${reviewLabel(item.reviewStatus)}`, 'worklist-secondary'));
+      const decisionCell = appendCell(row, '待办 / 原因', elem('strong', task, 'worklist-task'), elem('small', reason), verdictPill(item), elem('small', `分数 ${valueText(item.score)} · ${reviewLabel(item.reviewStatus)}`, 'worklist-secondary'));
+      if (mode.value === 'sqlite' && item.verdict) {
+        decisionCell.append(elem('small', dataModes.get(item.dataMode) || '来源未标记'));
+      }
       appendCell(row, '自上次查看', change);
       appendCell(row, '负责人 / 截止', item.owner || '未分配', elem('small', `截止 ${item.dueAt || '未设置'}`));
       appendCell(row, '本机标记', markText(id)).dataset.markId = id;
@@ -852,10 +861,13 @@
     downloadExcel(params, role('export'), '当前日期、搜索和筛选范围');
   });
   role('export-today').addEventListener('click', () => {
-    const today = new Intl.DateTimeFormat('en-CA').format(new Date());
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(start);
+    end.setDate(end.getDate() + 1);
     const params = Object.fromEntries(['q', 'sort', 'filter'].map((key) => [key, field(key).value.trim()]));
-    params.from = today;
-    params.to = today;
+    params.from_at = start.toISOString().replace('.000Z', 'Z');
+    params.to_at = end.toISOString().replace('.000Z', 'Z');
     downloadExcel(params, role('export-today'), '今天');
   });
   role('previous').addEventListener('click', () => { page--; load(); });

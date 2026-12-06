@@ -67,6 +67,7 @@ sqlite3 demo/tradedesk.db ".read demo/migrations/002_dashboard_indexes.sql"
 
 - `q` 在询盘 ID、案例 ID、买家名称和国家中匹配字面子串，ASCII 字母不区分大小写。
 - `from`、`to` 为 UTC 日期，格式为 `YYYY-MM-DD`，包含首尾日期。数据库中的 `received_at` 按 schema 约定保存为 ISO-8601 UTC 字符串。
+- `from_at`、`to_at` 接受整秒 UTC 时间戳，包含起点、排除终点，与日期参数二选一。「导出今天」使用浏览器本地的两个午夜换算为 UTC 后查询。
 - `sort` 可用 `newest`（默认）、`oldest`、`score_desc`、`score_asc`，按评分排序时，空评分排在最后。
 - `filter` 可用 `all`（默认）、`attention`（人工复核和拒绝）、`complete`（可推进和有条件推进）。
 - `page` 从 1 开始，超出末页时返回末页。`page_size` 默认 25，最多 100。响应返回 `items`、`total`、`page`、`pageSize` 和供看板识别本地库的 `databaseId`。

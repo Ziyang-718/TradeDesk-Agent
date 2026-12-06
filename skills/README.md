@@ -6,7 +6,7 @@
 
 | Skill | 版本 | Owner | 用途 | 触发场景 | 评测状态 |
 | --- | --- | --- | --- | --- | --- |
-| [tradedesk-insight](tradedesk-insight) | 0.1.0 | A | 读库生成可追溯洞察、刷新数据、回溯、迭代 playbook | 经营洞察、风险简报、数据刷新、复盘、playbook 迭代 | 10 条 unittest + 6 条 CLI evals；**无触发评测** |
+| [tradedesk-insight](tradedesk-insight) | 0.1.0 | A | 读库生成可追溯洞察、刷新数据、回溯、迭代 playbook | 经营洞察、风险简报、数据刷新、复盘、playbook 迭代 | 13 条 unittest + 6 条 CLI evals；**无触发评测** |
 | [tradedesk-sandbox](tradedesk-sandbox) | 0.1.0 | A | Sandbox 报告的视觉风格、证据展示和发布约定 | 临时 HTML 专题、风险调研、可视化 | 9 条 unittest + 5 条 evals（check_page）；无触发评测 |
 | [skill-forge](skill-forge) | 0.2.0（candidate） | B | 创建/评测/自进化/工业化交付 Agent Skill | 明确要创建或改进一个可复用 Skill | 22 条 unittest（受限环境需可写临时目录）；无触发评测 |
 | [statistical-pipeline-forge](statistical-pipeline-forge) | 0.4.0 | C | 统计建模 Pipeline 与生产化框架 | 可复现研究、多实验编排、统计验证 | unittest（未纳入统一 runner）；无触发评测 |

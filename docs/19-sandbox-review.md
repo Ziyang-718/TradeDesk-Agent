@@ -137,7 +137,7 @@
 | --- | --- |
 | P0-1 写协议 | `sandbox_report_deletion` 迁到 `*.sandbox.sqlite`；`delete_reports` / `restore_reports` 走 `connect_pages`，业务库不再写展示状态 |
 | P0-2 迁移/文档 | 撤回 `demo/schema.sql` 的新表，`SCHEMA_VERSION` 保持 6，无需 007 迁移；docs/17 改为 sandbox 库 |
-| P0-3 测试 | 新增 `demo/tests/test_sandbox_pages.py`（14 例）与 `test_sandbox_api.py`（10 例，真实 HTTP）；新增 `requirements-dev.txt` |
+| P0-3 测试 | 新增 `demo/tests/test_sandbox_pages.py`（15 例）与 `test_sandbox_api.py`（10 例，真实 HTTP）；新增 `requirements-dev.txt` |
 | P1-1 删除语义 | 墓碑表增加 `deleted_by` / `reason` / `restored_at`；新增 `POST /api/sandbox/pages/batch-restore`；UI 改为「从工作台移除」并提供「撤销移除」；首页与工作台一致 |
 | P1-2 URL | `?item=<id>` 精确到版本，`?page=<slug>` 打开最新版；选中报告时同步 URL；docs/17 更新 |
 | P1-3 skill | `tradedesk-sandbox` 升到 0.1.0，新增 `scripts/check_page.py`、9 条 unittest、5 条 evals、反触发描述与边界章节 |
@@ -152,4 +152,6 @@ python skills/tradedesk-sandbox/scripts/check_page.py apps/web/dashboard/sandbox
 ```
 
 `demo/tests` 其余 pytest 用例：`python -m pip install -r requirements-dev.txt && python -m pytest demo/tests -q`。
+
+> 兼容性：旧实现曾在 `demo/tradedesk.db` 建过 `sandbox_report_deletion`。新代码不再读写它；当前 demo 库该表为 0 行，可忽略，若历史环境有数据需手工迁移到 `*.sandbox.sqlite`。
 

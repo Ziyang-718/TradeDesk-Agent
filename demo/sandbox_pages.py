@@ -160,7 +160,6 @@ def restore_reports(db_path: Path, entries: list[dict]) -> int:
     return restored
 
 
-
 def folder_page_path(directory: Path, filename: str) -> Path:
     if (not filename.lower().endswith(".html") or filename.startswith(".")
             or not 6 <= len(filename) <= 240

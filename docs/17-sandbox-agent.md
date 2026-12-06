@@ -24,4 +24,4 @@ python -m demo.sandbox_pages --db demo/tradedesk.db list
 
 首页和 Sandbox 工作区通过本地看板服务读取目录和历史归档。打开首页、刷新页面或从其他标签页返回时会重新读取目录。直接双击 `index.html` 时，可以使用「浏览本地 HTML 文件」查看目录。通过发布命令生成的历史归档保存在业务库旁的 `*.sandbox.sqlite` 文件中。每份页面上限为 2 MiB。
 
-首页可移除最新报告，Sandbox 归档可跨搜索勾选并一次移除最多 200 份。移除是「从工作台隐藏」，按报告和版本记录到 `*.sandbox.sqlite` 的 `sandbox_report_deletion` 表（不写业务库），同一批使用同一个批次 ID；源文件与归档原件保留。移除后可通过「撤销移除」立即恢复（`POST /api/sandbox/pages/batch-restore`），恢复记录保留 `restored_at`。同名目录文件更新后会作为新版本显示。展示风格见 [tradedesk-sandbox Skill](../skills/tradedesk-sandbox/SKILL.md)。
+首页可移除最新报告，Sandbox 归档可跨搜索勾选并一次移除最多 200 份。移除是「从工作台隐藏」，按报告和版本记录到 `*.sandbox.sqlite` 的 `sandbox_report_deletion` 表（不写业务库），同一批使用同一个批次 ID，并记录操作者与可选原因；源文件与归档原件保留。移除后可通过「撤销移除」立即恢复（`POST /api/sandbox/pages/batch-restore`），恢复记录保留 `restored_at`。同名目录文件更新后会作为新版本显示。展示风格见 [tradedesk-sandbox Skill](../skills/tradedesk-sandbox/SKILL.md)。

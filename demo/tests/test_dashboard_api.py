@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import sys
+from io import BytesIO
 from pathlib import Path
+from xml.etree import ElementTree
+from zipfile import ZipFile
 
 import pytest
 
@@ -93,3 +96,64 @@ def test_evidence_detail_returns_envelope_and_citations(db):
 def test_evidence_rejects_bad_prefix(db):
     with pytest.raises(ValueError):
         dashboard_server.query_evidence(db, "ins_wrongprefix")
+
+
+def test_sensitive_evidence_is_hidden_from_direct_and_insight_details(db):
+    with Store(db) as store:
+        party = store.db.execute("SELECT id FROM party").fetchone()[0]
+        evidence_id = store.append_evidence("run_api", party, [EvidenceDraft(
+            kind="contact", subject="sensitive", source="fixture://private", tool="fixture",
+            facts={"example": "private"}, is_sensitive=True,
+            citations=[CitationDraft(kind="api_field", source_uri="fixture://private", quote="private")],
+        )])[0]
+        citation_id = store.citations_for(evidence_id)[0]["id"]
+        insight_run = store.start_insight_run(kind="generate")
+        insight_id, _ = store.save_insight(
+            insight_run, kind="coverage_gap", title="Example", summary="Example",
+            dedupe_key="sensitive", evidence_ids=[evidence_id], citation_ids=[citation_id],
+        )
+    with pytest.raises(KeyError):
+        dashboard_server.query_evidence(db, evidence_id)
+    detail = dashboard_server.query_insight_detail(db, insight_id)
+    assert detail["evidence"] == []
+    assert detail["citations"] == []
+
+
+def test_inquiry_preserves_provenance_and_uses_exact_component_identity(db):
+    with Store(db) as store:
+        for kind, name in [("rules", "risk_rules"), ("rules", "other"), ("model", "risk_rules")]:
+            store.db.execute(
+                """INSERT INTO component_version(id, kind, name, version, content_hash, effective_from)
+                   VALUES (?, ?, ?, 'rules-test', 'test', '2000-01-01T00:00:00Z')""",
+                (f"{kind}-{name}", kind, name),
+            )
+            store.record_eval(component_kind=kind, component_name=name, component_version="rules-test",
+                              dataset="test", metric="accuracy", value=1)
+    item = dashboard_server.query_inquiries(db, "")["items"][0]
+    assert item["dataMode"] == "fixture"
+    assert item["citations"][0]["isSimulated"] == 1
+    assert item["citations"][0]["citations"][0]["isSimulated"] == 1
+    assert [(row["kind"], row["name"]) for row in item["componentVersions"]] == [("rules", "risk_rules")]
+    assert [(row["component_kind"], row["component_name"]) for row in item["evalResults"]] == [("rules", "risk_rules")]
+    xlsx = dashboard_server.export_xlsx([item])
+    with ZipFile(BytesIO(xlsx)) as archive:
+        sheet = archive.read("xl/worksheets/sheet1.xml")
+    cells = list(ElementTree.fromstring(sheet).itertext())
+    assert "fixture" in cells
+    assert any('"isSimulated":1' in cell for cell in cells)
+
+
+@pytest.mark.parametrize("timestamp, expected", [
+    ("2026-12-05T15:59:59.999Z", 0),
+    ("2026-12-05T16:00:00Z", 1),
+    ("2026-12-06T15:59:59.999Z", 1),
+    ("2026-12-06T16:00:00.000Z", 0),
+])
+def test_export_timestamp_window_is_half_open(db, timestamp, expected):
+    with Store(db) as store:
+        store.db.execute("UPDATE inquiry SET received_at = ?", (timestamp,))
+    result = dashboard_server.query_inquiries(
+        db, "from_at=2026-12-05T16%3A00%3A00Z&to_at=2026-12-06T16%3A00%3A00Z&export=xlsx",
+        allow_export=True,
+    )
+    assert len(result["exportRows"]) == expected

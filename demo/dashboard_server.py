@@ -13,7 +13,7 @@ import sqlite3
 from io import BytesIO
 from zipfile import ZIP_DEFLATED, ZipFile
 from contextlib import closing
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from html import escape
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -90,13 +90,14 @@ SELECT i.id, i.case_id AS caseId, i.received_at AS receivedAt,
            json_extract({REQUIREMENT}, '$.payment_terms'),
            json_extract({REQUIREMENT}, '$.extracted.payment_terms_requested')
        ) AS payment,
-       d.id AS decisionId, d.status AS reviewStatus,
+       d.id AS decisionId, d.status AS reviewStatus, d.data_mode AS dataMode,
        d.verdict, d.risk_score AS score, d.hard_stops_json AS hardStops,
        d.missing_json AS missing, d.conditions_json AS conditions
 """
 CITATIONS = """
 SELECT d.id AS decisionId, e.id, e.source, e.retrieved_at AS retrievedAt,
        e.summary, e.kind, e.collector_version AS collectorVersion, e.license, e.valid_until AS validUntil,
+       e.is_simulated AS isSimulated,
        CASE WHEN e.kind IN ('sanctions_screen', 'trade_flow') THEN e.facts_json END AS factsJson
 FROM json_each(:decision_ids) AS page
 JOIN decision AS d ON d.id = page.value
@@ -119,8 +120,21 @@ SELECT c.evidence_id AS evidenceId, c.id, c.kind, c.source_uri AS sourceUri,
 FROM json_each(:evidence_ids) AS page
 JOIN citation AS c ON c.evidence_id = page.value
 JOIN evidence AS e ON e.id = c.evidence_id
-WHERE c.is_simulated = 0 AND e.is_sensitive = 0
+WHERE e.is_sensitive = 0
 ORDER BY c.evidence_id, c.retrieved_at DESC, c.id
+"""
+DECISION_COMPONENTS = """
+   ((c.kind = 'rules' AND c.name = 'risk_rules' AND c.version = d.rules_version)
+ OR (c.kind = 'engine' AND c.name = 'rules_eval' AND c.version = d.engine_version))
+"""
+PUBLIC_EVIDENCE_FIELDS = """
+    id, kind, subject, source, tool, tool_version, collector_version, summary,
+    confidence, retrieved_at, valid_until, license, is_simulated
+"""
+PUBLIC_CITATION_FIELDS = """
+    c.id, c.evidence_id, c.kind, c.source_uri, c.publisher, c.title, c.quote,
+    c.locator_json, c.language, c.retrieved_at, c.accessed_at, c.license,
+    c.sha256, c.confidence, c.is_simulated
 """
 
 
@@ -141,6 +155,19 @@ def parse_int(value: str, name: str, maximum: int) -> int:
     return int(value)
 
 
+def parse_utc_boundary(value: str, name: str) -> str | None:
+    if not value:
+        return None
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", value):
+        raise ValueError(f"{name} must be an ISO UTC timestamp at whole-second precision")
+    try:
+        datetime.fromisoformat(value)
+    except ValueError:
+        raise ValueError(f"{name} must be a valid UTC timestamp") from None
+    # The prefix includes both fractional and whole-second stored timestamps.
+    return value[:-1]
+
+
 def as_list(value: str | None) -> list:
     try:
         result = json.loads(value or "[]")
@@ -155,7 +182,7 @@ def query_inquiries(db_path: Path, query: str, *, allow_export: bool = False) ->
     values = parse_qs(query, keep_blank_values=True, max_num_fields=16)
     defaults = {
         "q": "", "from": "", "to": "", "sort": "newest", "filter": "all",
-        "page": "1", "page_size": "25", "export": "",
+        "page": "1", "page_size": "25", "export": "", "from_at": "", "to_at": "",
     }
     for key, supplied in values.items():
         if key not in defaults or (key == "export" and not allow_export) or len(supplied) != 1:
@@ -169,6 +196,12 @@ def query_inquiries(db_path: Path, query: str, *, allow_export: bool = False) ->
     end = parse_day(defaults["to"], "to")
     if start and end and start > end:
         raise ValueError("from must be on or before to")
+    from_at = parse_utc_boundary(defaults["from_at"], "from_at")
+    to_at = parse_utc_boundary(defaults["to_at"], "to_at")
+    if (from_at or to_at) and (start or end):
+        raise ValueError("Use UTC dates or UTC timestamps, not both")
+    if from_at and to_at and from_at >= to_at:
+        raise ValueError("from_at must be before to_at")
     sort = defaults["sort"]
     filter_by = defaults["filter"]
     if sort not in SORTS or filter_by not in FILTERS:
@@ -187,6 +220,12 @@ def query_inquiries(db_path: Path, query: str, *, allow_export: bool = False) ->
     if end:
         predicates.append("i.received_at < :end")
         parameters["end"] = (end + timedelta(days=1)).isoformat() if end < date.max else "9999-12-31Z"
+    if from_at:
+        predicates.append("i.received_at >= :from_at")
+        parameters["from_at"] = from_at
+    if to_at:
+        predicates.append("i.received_at < :to_at")
+        parameters["to_at"] = to_at
     if search:
         columns = ("i.case_id", "i.id", BUYER, COUNTRY)
         predicates.append("(" + " OR ".join(f"instr(lower({column}), lower(:search)) > 0" for column in columns) + ")")
@@ -234,25 +273,27 @@ def query_inquiries(db_path: Path, query: str, *, allow_export: bool = False) ->
             if evidence_ids:
                 for citation in db.execute(SOURCE_CITATIONS, {"evidence_ids": json.dumps(evidence_ids)}):
                     source_citations.setdefault(citation["evidenceId"], []).append(dict(citation))
-            evidence_versions = {}
             for row in db.execute(
                 """SELECT e.id AS evidence_id, c.id, c.kind, c.name, c.version,
                           c.content_hash, c.git_commit, c.effective_from
                      FROM json_each(:evidence_ids) AS page
                      JOIN evidence e ON e.id=page.value
-                     JOIN component_version c ON c.version=e.collector_version
+                     JOIN component_version c ON c.kind='collector' AND c.name=e.tool
+                        AND c.version=e.collector_version
+                        AND c.effective_from <= e.retrieved_at
+                        AND (c.effective_to IS NULL OR e.retrieved_at < c.effective_to)
                     ORDER BY e.id, c.effective_from DESC""",
                 {"evidence_ids": json.dumps(evidence_ids)},
             ):
                 evidence_versions.setdefault(row["evidence_id"], []).append(dict(row))
             for row in db.execute(
-                """SELECT d.id AS decision_id, c.kind, c.name, c.version, c.content_hash,
-                          c.git_commit, c.config_json, c.effective_from
+                f"""SELECT d.id AS decision_id, c.kind, c.name, c.version, c.content_hash,
+                          c.git_commit, c.effective_from
                      FROM json_each(:decision_ids) AS page
                      JOIN decision d ON d.id=page.value
-                     JOIN component_version c ON
-                       (c.version=d.rules_version OR c.name=d.rules_version OR
-                        c.version=d.engine_version OR c.name=d.engine_version)
+                     JOIN component_version c ON {DECISION_COMPONENTS}
+                        AND c.effective_from <= d.created_at
+                        AND (c.effective_to IS NULL OR d.created_at < c.effective_to)
                     ORDER BY d.id, c.kind, c.effective_from DESC""",
                 {"decision_ids": json.dumps(decision_ids)},
             ):
@@ -262,7 +303,9 @@ def query_inquiries(db_path: Path, query: str, *, allow_export: bool = False) ->
                           e.component_version, e.dataset, e.metric, e.value, e.n, e.notes, e.created_at
                      FROM json_each(:decision_ids) AS page
                      JOIN decision d ON d.id=page.value
-                     JOIN eval_result e ON e.component_version IN (d.rules_version,d.engine_version)
+                     JOIN eval_result e ON
+                        ((e.component_kind='rules' AND e.component_name='risk_rules' AND e.component_version=d.rules_version)
+                      OR (e.component_kind='engine' AND e.component_name='rules_eval' AND e.component_version=d.engine_version))
                     ORDER BY d.id, e.created_at DESC""",
                 {"decision_ids": json.dumps(decision_ids)},
             ):
@@ -298,7 +341,7 @@ def export_xlsx(items: list[dict]) -> bytes:
     columns = [
         ("询盘编号", "caseId"), ("买家", "buyer"), ("国家", "country"),
         ("收到时间", "receivedAt"), ("金额 USD", "amount"), ("付款条件", "payment"),
-        ("建议结论", "verdict"), ("风险分数", "score"), ("硬停规则", "hardStops"),
+        ("建议结论", "verdict"), ("风险分数", "score"), ("数据模式", "dataMode"), ("硬停规则", "hardStops"),
         ("缺失证据", "missing"), ("推进条件", "conditions"),
         ("来源摘要", "citations"), ("组件版本", "componentVersions"),
         ("评测结果", "evalResults"),
@@ -452,6 +495,7 @@ def query_insight_detail(db_path: Path, insight_id: str) -> dict:
     """洞察详情：正文 + 证据 + 引用。"""
     insight_id = _safe_id(insight_id, "ins_")
     with closing(_readonly(db_path)) as conn:
+        conn.execute("BEGIN")
         row = conn.execute("SELECT * FROM insight WHERE id = ?", (insight_id,)).fetchone()
         if not row:
             raise KeyError(insight_id)
@@ -463,15 +507,15 @@ def query_insight_detail(db_path: Path, insight_id: str) -> dict:
         if citation_ids:
             placeholders = ",".join("?" * len(citation_ids))
             citations = [dict(r) for r in conn.execute(
-                f"SELECT * FROM citation WHERE id IN ({placeholders})", citation_ids)]
+                f"""SELECT {PUBLIC_CITATION_FIELDS} FROM citation c
+                    JOIN evidence e ON e.id=c.evidence_id AND e.is_sensitive=0
+                    WHERE c.id IN ({placeholders})""", citation_ids)]
         evidence = []
         if evidence_ids:
             placeholders = ",".join("?" * len(evidence_ids))
             rows = conn.execute(
-                f"""SELECT id, kind, subject, source, tool, tool_version, collector_version,
-                           summary, confidence, retrieved_at, valid_until, license,
-                           is_simulated, summary
-                      FROM evidence WHERE id IN ({placeholders})""",
+                f"""SELECT {PUBLIC_EVIDENCE_FIELDS}
+                      FROM evidence WHERE is_sensitive=0 AND id IN ({placeholders})""",
                 evidence_ids,
             ).fetchall()
             evidence = [dict(r) for r in rows]
@@ -482,13 +526,18 @@ def query_evidence(db_path: Path, evidence_id: str) -> dict:
     """证据详情：facts envelope + 引用（原文片段）。"""
     evidence_id = _safe_id(evidence_id, "ev_")
     with closing(_readonly(db_path)) as conn:
-        row = conn.execute("SELECT * FROM evidence WHERE id = ?", (evidence_id,)).fetchone()
+        conn.execute("BEGIN")
+        row = conn.execute(
+            f"SELECT {PUBLIC_EVIDENCE_FIELDS}, facts_json FROM evidence WHERE id = ? AND is_sensitive=0",
+            (evidence_id,),
+        ).fetchone()
         if not row:
             raise KeyError(evidence_id)
         evidence = dict(row)
         evidence["envelope"] = _as_json(evidence.pop("facts_json"), {})
         citations = [dict(r) for r in conn.execute(
-            "SELECT * FROM citation WHERE evidence_id = ? ORDER BY retrieved_at", (evidence_id,))]
+            f"""SELECT {PUBLIC_CITATION_FIELDS} FROM citation c
+                WHERE c.evidence_id = ? ORDER BY c.retrieved_at, c.id""", (evidence_id,))]
     return {"evidence": evidence, "citations": citations}
 
 
@@ -754,7 +803,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.send_json(HTTPStatus.NOT_FOUND, {"error": "页面不存在"})
             return
         self.remove_sandbox_reports([{"id": str(page["id"]), "revision_token": sandbox_pages.revision_token(page)}])
-
 
 
 def main() -> None:

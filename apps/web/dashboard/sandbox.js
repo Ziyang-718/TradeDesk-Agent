@@ -97,6 +97,7 @@
       if (current.get(id) !== page.revision_token) checked.delete(id);
     }
     const params = new URLSearchParams(location.search);
+    const before = selected ? String(selected.id) : '';
     let requested = null;
     if (initial && params.has('item')) {
       requested = pages.find(page => String(page.id) === params.get('item'));
@@ -106,7 +107,9 @@
     if (!requested && selected) {
       requested = pages.find(page => String(page.id) === String(selected.id));
     }
-    select(requested || pages[0] || null, { sync: false });
+    const next = requested || pages[0] || null;
+    select(next, { sync: false });
+    if ((next ? String(next.id) : '') !== before) syncUrl(next);
   }
 
   async function run(action) {

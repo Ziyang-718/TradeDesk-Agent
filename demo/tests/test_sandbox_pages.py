@@ -1,4 +1,4 @@
-﻿"""Sandbox page catalog, tombstones and folder validation (stdlib unittest)."""
+"""Sandbox page catalog, tombstones and folder validation (stdlib unittest)."""
 from __future__ import annotations
 
 import os
@@ -149,6 +149,25 @@ class TombstoneTests(SandboxFixture):
             sp.delete_reports(self.db, self.directory, [entry, entry])
         with self.assertRaises(ValueError):
             sp.delete_reports(self.db, self.directory, [{"id": 1, "revision_token": ""}])
+
+    def test_legacy_tombstone_table_is_migrated(self) -> None:
+        path = self.write_page("report.html")
+        page = sp.folder_page(self.directory, path.name)
+        with sqlite3.connect(sp.pages_path(self.db)) as db:
+            db.execute("""CREATE TABLE sandbox_report_deletion (
+                report_id TEXT NOT NULL, revision_token TEXT NOT NULL, title TEXT NOT NULL,
+                batch_id TEXT NOT NULL, deleted_at TEXT NOT NULL DEFAULT 'legacy',
+                PRIMARY KEY (report_id, revision_token))""")
+            db.execute("INSERT INTO sandbox_report_deletion VALUES (?,?,?,?,?)",
+                       (page["id"], sp.revision_token(page), page["title"], "legacy-batch", "legacy"))
+            db.commit()
+        self.assertEqual(sp.catalog(self.db, self.directory), [])
+        sp.restore_reports(self.db, [{"id": page["id"],
+                                      "revision_token": sp.revision_token(page)}])
+        self.assertEqual(len(sp.catalog(self.db, self.directory)), 1)
+        with sqlite3.connect(sp.pages_path(self.db)) as db:
+            columns = {row[1] for row in db.execute("PRAGMA table_info(sandbox_report_deletion)")}
+        self.assertTrue({"deleted_by", "reason", "restored_at"} <= columns)
 
     def test_published_page_tombstone_by_id(self) -> None:
         published = sp.publish(self.db, "market-review", "å¸‚åœºé£Žé™©", "<title>å¸‚åœºé£Žé™©</title>")
