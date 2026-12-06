@@ -1,0 +1,11 @@
+{
+  "source": "UN Comtrade",
+  "fetched_at": "2026-12-06T00:00:00+00:00",
+  "count": 4,
+  "results": [
+    {"reporterCode": 156, "reporterISO": "CHN", "partnerCode": 276, "partnerISO": "DEU", "cmdCode": "9405", "flowCode": "X", "period": "2022", "primaryValue": 1000000.0, "netWgt": 1000.0, "qtyUnitAbbr": "kg"},
+    {"reporterCode": 156, "reporterISO": "CHN", "partnerCode": 276, "partnerISO": "DEU", "cmdCode": "9405", "flowCode": "X", "period": "2023", "primaryValue": 1200000.0, "netWgt": 1100.0, "qtyUnitAbbr": "kg"},
+    {"reporterCode": 156, "reporterISO": "CHN", "partnerCode": 842, "partnerISO": "USA", "cmdCode": "8516", "flowCode": "X", "period": "2022", "primaryValue": 500000.0, "netWgt": 500.0, "qtyUnitAbbr": "kg"},
+    {"reporterCode": 156, "reporterISO": "CHN", "partnerCode": 842, "partnerISO": "USA", "cmdCode": "8516", "flowCode": "X", "period": "2023", "primaryValue": 400000.0, "netWgt": 480.0, "qtyUnitAbbr": "kg"}
+  ]
+}

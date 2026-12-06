@@ -35,7 +35,13 @@ def load_cases(path: str | Path | None = None) -> list[dict[str, Any]]:
 def seed(store: Store, cases: list[dict[str, Any]], *, run_id: str | None = None,
          kind: str = "demo") -> tuple[str, list[str]]:
     """创建 run + 每个 case 一个 intake 任务，返回 (run_id, task_ids)。"""
-    run_id = run_id or store.start_run(kind=kind, meta={"cases": [c.get("case_id") for c in cases]})
+    run_id = run_id or store.start_run(
+        kind=kind,
+        meta={
+            "cases": [c.get("case_id") for c in cases],
+            "data_mode": "fixture" if any(c.get("mock_evidence") for c in cases) else "live",
+        },
+    )
     task_ids: list[str] = []
     for case in cases:
         case_id = validate_case_id(case.get("case_id") or "")

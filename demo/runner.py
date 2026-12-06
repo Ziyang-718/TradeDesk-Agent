@@ -12,10 +12,12 @@ from typing import Any, Iterable
 try:  # pragma: no cover
     from .agents.base import Agent
     from .bus import Bus, Task
+    from .contracts import sha256_hex
     from .sqlite_store import Store
 except ImportError:  # pragma: no cover
     from agents.base import Agent  # type: ignore
     from bus import Bus, Task  # type: ignore
+    from contracts import sha256_hex  # type: ignore
     from sqlite_store import Store  # type: ignore
 
 
@@ -65,12 +67,25 @@ class Runner:
                 failures += 1
                 continue
             bus = Bus(self.store, agent=agent.name, run_id=run_id, lease_seconds=self.lease_seconds)
+            started = time.monotonic()
             try:
                 result = await agent.handle(task, bus)
             except Exception as error:  # noqa: BLE001 - 单任务失败不应终止整个 run
                 bus.fail(task, f"{type(error).__name__}: {error}")
+                self.store.record_agent_run(
+                    run_id, agent=agent.name, agent_version=agent.version, task_id=task.id,
+                    kind=task.kind, status="error", error=f"{type(error).__name__}: {error}"[:500],
+                    latency_ms=int((time.monotonic() - started) * 1000),
+                )
                 failures += 1
             else:
+                self.store.record_agent_run(
+                    run_id, agent=agent.name, agent_version=agent.version, task_id=task.id,
+                    kind=task.kind, status="ok",
+                    input_hash=sha256_hex(task.payload or {}),
+                    output_hash=sha256_hex(result or {}),
+                    latency_ms=int((time.monotonic() - started) * 1000),
+                )
                 bus.complete(task, result)
             processed += 1
         for agent in self.agents:

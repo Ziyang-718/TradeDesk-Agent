@@ -14,6 +14,7 @@ class Agent(ABC):
     """一个 agent = 一个名字 + 一组处理的 task.kind。"""
 
     name: str = "agent"
+    version: str = "0.1.0"
     kinds: tuple[str, ...] = ()
 
     @abstractmethod

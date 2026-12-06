@@ -11,8 +11,11 @@
   const marks = new Map([['followup', '待跟进'], ['watch', '关注中']]);
   const savedPageSize = 25;
   const viewLimit = 250;
+  const viewStorageLimit = 900_000;
+  const viewVersion = 2;
   const viewKey = 'tradedesk:worklist:views:v1';
   const number = new Intl.NumberFormat('zh-CN');
+  const tradeNumber = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 20 });
   const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
   const localDate = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -39,6 +42,8 @@
       <button type="button" data-mark="watch">加入关注</button>
       <button type="button" data-mark="clear">清除标记</button>
       <button type="button" data-role="refresh" hidden>刷新当前页</button>
+      <button type="button" data-role="export" hidden>导出当前范围 Excel</button>
+      <button type="button" data-role="export-today" hidden>导出今天 Excel</button>
     </div>
     <p class="worklist-status" data-role="status" role="status" aria-atomic="true"></p>
     <p data-role="mark-status" role="status" aria-atomic="true" hidden></p>
@@ -296,9 +301,72 @@
     return { display: text.length > 140 ? `${text.slice(0, 139)}…` : text, hash };
   }
 
-  function snapshot(item) {
-    const records = citationsFor(item);
+  function comparisonText(value) {
+    return typeof value === 'string' ? value.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ') : '';
+  }
+
+  function orderedNames(values) {
+    const unique = new Map();
+    for (const value of asList(values).filter((value) => typeof value === 'string').sort()) {
+      const key = comparisonText(value);
+      if (key && !unique.has(key)) unique.set(key, value);
+    }
+    return Object.fromEntries([...unique].sort(([left], [right]) => left.localeCompare(right)));
+  }
+
+  function observedFacts(records) {
+    const facts = new Map();
+    const citations = new Map();
+    const conflicts = new Set();
+    function collect(key, value, index) {
+      if (conflicts.has(key)) return;
+      const existing = facts.get(key);
+      if (existing && JSON.stringify(existing) !== JSON.stringify(value)) {
+        // Conflicting observations across active citations need review before claiming a specific change.
+        conflicts.add(key);
+        facts.delete(key);
+        citations.delete(key);
+      } else if (!existing) {
+        facts.set(key, value);
+        citations.set(key, index);
+      }
+    }
+
+    for (const [index, record] of records.entries()) {
+      const source = comparisonText(record.source || record.kind);
+      if (!source) continue;
+      const entity = record.entity;
+      const entityId = typeof entity?.id === 'string' ? entity.id.trim() : '';
+      if (entityId) {
+        const attributes = Object.fromEntries([
+          ['名称', comparisonText(entity.name)],
+          ['国家或地区', Object.keys(orderedNames(entity.countries))],
+          ['主体类型', comparisonText(entity.type)],
+          ['项目', Object.keys(orderedNames(entity.programs))],
+          ['数据集', Object.keys(orderedNames(entity.datasets))],
+          ['关键词', Object.keys(orderedNames(entity.keywords))],
+        ]);
+        const key = JSON.stringify(['entity', source, entityId]);
+        collect(key, { kind: 'entity', aliases: orderedNames(entity.aliases), attributes }, index);
+      }
+      const trade = record.trade;
+      const dimensions = trade ? ['reporter', 'partner', 'flow', 'hs', 'frequency', 'metric', 'unit'].map((key) => comparisonText(trade[key])) : [];
+      if (dimensions.some(Boolean)) {
+        for (const point of asList(trade.points)) {
+          const period = comparisonText(point?.period);
+          if (!period || !Number.isFinite(point.value)) continue;
+          const key = JSON.stringify(['trade', source, ...dimensions, period]);
+          collect(key, { kind: 'trade', value: point.value }, index);
+        }
+      }
+    }
+    return { facts: Object.fromEntries(facts), citations };
+  }
+
+  function snapshot(item, records) {
     const task = taskFor(item);
+    const genericSources = records.filter((record) => !record.entity && !record.trade)
+      .map((record) => JSON.stringify([record.source, record.kind, record.summary, record.url || record.sourceUrl]));
     const values = {
       '建议结论': verdictText(item),
       '待办': task[0],
@@ -306,8 +374,7 @@
       '缺失证据': asList(item.missing).map(reasonText),
       '关键原因': asList(item.hardStops).map(reasonText),
       '推进条件': asList(item.conditions).map(reasonText),
-      '关联来源编号': records.map((citation) => citation.id),
-      '来源记录': records.map((citation) => [citation.source, citation.kind, citation.retrievedAt, citation.summary, citation.url || citation.sourceUrl]),
+      '来源记录': [...new Set(genericSources)].sort().map((entry) => JSON.parse(entry)),
       '复核状态': reviewLabel(item.reviewStatus),
       '负责人': item.owner || '未分配',
       '截止日期': item.dueAt || '未设置',
@@ -320,28 +387,93 @@
     return Object.fromEntries(Object.entries(values).map(([label, value]) => [label, valueSnapshot(value)]));
   }
 
-  function compareView(item) {
-    const current = snapshot(item);
-    const record = views.get(viewId(item));
-    const previous = record?.fields;
-    const changes = previous ? Object.entries(current).filter(([field, value]) => previous[field]?.hash !== value.hash) : [];
-    return { previous, current, changes, viewedAt: record?.viewedAt };
+  function businessChanges(item, observed, previous) {
+    const changes = [];
+    const buyer = comparisonText(item.buyer);
+    for (const [key, value] of Object.entries(observed.facts)) {
+      const prior = previous[key];
+      if (!prior || value.kind !== prior.kind) continue;
+      const citationIndex = observed.citations.get(key);
+      if (value.kind === 'trade') {
+        if (!Number.isFinite(prior.value) || prior.value === value.value) continue;
+        const [, , reporter, partner, flow, hs, frequency, metric, unit, period] = JSON.parse(key);
+        const context = [reporter, partner, flow, hs, metric].filter(Boolean).join(' / ');
+        const suffix = unit ? ` ${unit === 'usd' ? 'USD' : unit}` : '';
+        const monthly = ['m', 'monthly', 'month', '月度'].includes(frequency) || /^\d{4}-\d{2}$/.test(period);
+        changes.push({
+          label: `${period} ${monthly ? '月度贸易数值修订' : '贸易数值修订'}`,
+          before: `${tradeNumber.format(prior.value)}${suffix}`, after: `${tradeNumber.format(value.value)}${suffix}`, citationIndex, context,
+        });
+        continue;
+      }
+      if (!prior.aliases || !prior.attributes) continue;
+      const beforeAliases = Object.keys(prior.aliases);
+      const nowAliases = Object.keys(value.aliases);
+      if (buyer && Object.hasOwn(value.aliases, buyer) && !Object.hasOwn(prior.aliases, buyer)) {
+        changes.push({
+          label: '新增与买家名称匹配的别名', before: '无匹配别名', after: value.aliases[buyer], citationIndex,
+        });
+      } else if (JSON.stringify(beforeAliases) !== JSON.stringify(nowAliases)) {
+        changes.push({
+          label: '主体别名更新', before: Object.values(prior.aliases).join('、'), after: Object.values(value.aliases).join('、'), citationIndex,
+        });
+      }
+      for (const [label, field] of Object.entries(value.attributes)) {
+        if (JSON.stringify(prior.attributes[label]) !== JSON.stringify(field)) {
+          changes.push({ label: `主体${label}更新`, before: valueText(prior.attributes[label]), after: valueText(field), citationIndex });
+        }
+      }
+    }
+    return changes;
   }
 
-  function setChangeBadge(badge, state) {
-    const { previous, changes } = state;
+  function compareView(item) {
+    const records = citationsFor(item);
+    const fields = snapshot(item, records);
+    const observed = observedFacts(records);
+    const record = views.get(viewId(item));
+    const previous = record?.fields;
+    const legacySources = Boolean(previous && (record.version !== viewVersion || !record.facts));
+    const unmatchedFacts = previous && !legacySources && (
+      Object.keys(observed.facts).some((key) => !Object.hasOwn(record.facts, key)) ||
+      Object.keys(record.facts).some((key) => !Object.hasOwn(observed.facts, key))
+    );
+    const changes = previous ? Object.entries(fields)
+      .filter(([field, value]) => !(legacySources && field === '来源记录') && previous[field]?.hash !== value.hash)
+      .map(([field, value]) => ({ label: field, before: previous[field]?.display, after: value.display })) : [];
+    const business = previous && !legacySources ? businessChanges(item, observed, record.facts) : [];
+    return { previous, current: { fields, facts: observed.facts }, changes: [...business, ...changes], business, unknownSources: legacySources || unmatchedFacts, viewedAt: record?.viewedAt };
+  }
+
+  function setChangeBadge(badge, state, open) {
+    const { previous, changes, business, unknownSources } = state;
     badge.classList.toggle('changed', changes.length > 0);
-    const labels = changes.slice(0, 2).map(([label]) => label).join('、');
-    badge.textContent = changes.length ? `${labels}${changes.length > 2 ? `等 ${changes.length} 项` : ''}有变化` : previous ? '无变化' : '尚未查看';
+    const labels = changes.slice(0, 2).map(({ label }) => label).join('、');
+    badge.textContent = changes.length ? `${changes.length > 2 ? `共 ${changes.length} 项变化，` : ''}${labels}` : previous ? (unknownSources ? '来源待建立对照' : '无变化') : '尚未查看';
+    for (const change of business.slice(0, 2)) {
+      const line = elem('small', `${change.before || '—'} → ${change.after || '—'}`, 'worklist-secondary');
+      const link = elem('button', '查看来源', 'worklist-open');
+      link.type = 'button';
+      link.setAttribute('aria-label', `查看来源：${change.label}`);
+      link.addEventListener('click', () => open(change.citationIndex));
+      line.append(' ', link);
+      badge.append(line);
+    }
   }
 
   function acknowledge(item, current) {
     const key = viewId(item);
     views.delete(key);
-    views.set(key, { viewedAt: Date.now(), fields: current });
+    views.set(key, { viewedAt: Date.now(), version: viewVersion, ...current });
     while (views.size > viewLimit) views.delete(views.keys().next().value);
     try {
-      localStorage.setItem(viewKey, JSON.stringify([...views]));
+      let serialized = JSON.stringify([...views]);
+      while (serialized.length > viewStorageLimit && views.size > 1) {
+        views.delete(views.keys().next().value);
+        serialized = JSON.stringify([...views]);
+      }
+      if (serialized.length > viewStorageLimit) return false;
+      localStorage.setItem(viewKey, serialized);
       return true;
     } catch {
       return false;
@@ -360,10 +492,13 @@
     link.setAttribute('aria-label', `查看来源 ${index + 1}`);
     link.addEventListener('click', (event) => {
       event.preventDefault();
-      const card = document.getElementById(`worklist-citation-${index + 1}`);
-      card?.focus();
+      focusCitation(index);
     });
     return link;
+  }
+
+  function focusCitation(index) {
+    document.getElementById(`worklist-citation-${index + 1}`)?.focus();
   }
 
   function detailList(title, values, empty, citations) {
@@ -394,7 +529,7 @@
     }
   }
 
-  function evidenceSection(citations) {
+  function evidenceSection(citations, item) {
     const section = detailSection('来源记录');
     if (!citations.length) {
       section.append(elem('p', '当前询盘没有关联来源。'));
@@ -414,16 +549,46 @@
         title.rel = 'noopener noreferrer';
       }
       card.append(title, elem('p', citation.retrievedAt ? `获取于 ${citation.retrievedAt}` : '获取时间未知'), elem('p', citation.summary || '暂无摘要。'));
+      if (citation.license || citation.validUntil || citation.collectorVersion) {
+        card.append(elem('p', [citation.license && `许可 ${citation.license}`, citation.validUntil && `有效至 ${citation.validUntil}`, citation.collectorVersion && `采集器 ${citation.collectorVersion}`].filter(Boolean).join(' · '), 'worklist-secondary'));
+      }
+      for (const source of asList(citation.citations)) {
+        const sourceDetails = elem('details', undefined, 'worklist-source-citation');
+        sourceDetails.append(elem('summary', `${source.publisher || source.sourceUri || '引用来源'}${source.title ? ` · ${source.title}` : ''}`));
+        if (source.quote) sourceDetails.append(elem('blockquote', source.quote));
+        if (source.retrievedAt) sourceDetails.append(elem('p', `来源时间 ${source.retrievedAt}`));
+        if (source.locator) sourceDetails.append(elem('p', `原文定位 ${source.locator}`));
+        if (source.license) sourceDetails.append(elem('p', `许可 ${source.license}`));
+        const safeUri = (() => {
+          try {
+            const parsed = new URL(source.sourceUri);
+            return ['http:', 'https:'].includes(parsed.protocol) && !parsed.username && !parsed.password ? parsed.href : null;
+          } catch { return null; }
+        })();
+        if (safeUri) {
+          const sourceLink = elem('a', '打开原始来源 ↗');
+          sourceLink.href = safeUri;
+          sourceLink.target = '_blank';
+          sourceLink.rel = 'noopener noreferrer';
+          sourceDetails.append(sourceLink);
+        }
+        card.append(sourceDetails);
+      }
+      for (const version of asList(citation.componentVersions)) {
+        card.append(elem('p', `组件 ${version.kind}/${version.name} · ${version.version} · ${version.content_hash || ''}`, 'worklist-secondary'));
+      }
+      const evidence = window.DeskEvidence?.card?.(item, citation);
+      if (evidence) card.append(evidence);
       list.append(card);
     }
     section.append(list);
     return section;
   }
 
-  function renderDetail(item, badge, opener) {
+  function renderDetail(item, badge, opener, citationIndex) {
     detailTitle.textContent = `询盘详情 · ${item.caseId || item.id}`;
     const content = role('detail');
-    const { previous, current, changes, viewedAt } = compareView(item);
+    const { previous, current, changes, unknownSources, viewedAt } = compareView(item);
     const citations = citationsFor(item);
     const [task, reason, action] = taskFor(item);
     const lead = elem('div', undefined, 'worklist-detail-lead');
@@ -442,16 +607,20 @@
     history.classList.add('worklist-changes');
     if (Number.isFinite(viewedAt)) history.append(elem('p', `上次打开详情于 ${localDate.format(viewedAt)}（本地时间）`, 'worklist-secondary'));
     if (!previous) history.append(elem('p', '首次查看，本次记录将作为下次对照。'));
-    else if (!changes.length) history.append(elem('p', '自上次查看以来无变化。'));
+    else if (!changes.length && !unknownSources) history.append(elem('p', '自上次查看以来无变化。'));
     else {
       const list = elem('ul');
-      for (const [label, value] of changes) {
+      for (const change of changes) {
+        const { label, before, after, citationIndex: sourceIndex, context } = change;
         const entry = elem('li');
-        entry.append(elem('strong', label), elem('span', `上次 ${previous[label]?.display || '—'}`), elem('span', `现在 ${value.display || '—'}`));
-        if (previous[label]?.display === value.display) entry.append(elem('small', '变化发生在摘要之外，可查看当前完整记录。'));
+        entry.append(elem('strong', label), elem('span', `上次 ${before || '—'}`), elem('span', `现在 ${after || '—'}`));
+        if (context) entry.append(elem('small', context, 'worklist-secondary'));
+        if (before === after) entry.append(elem('small', '变化发生在摘要之外，可查看当前完整记录。'));
+        if (sourceIndex !== undefined) entry.append(' 来源 ', citationRef(sourceIndex));
         list.append(entry);
       }
-      history.append(list, elem('p', '已将本次记录作为下次对照。'));
+      if (changes.length) history.append(list, elem('p', '已将本次记录作为下次对照。'));
+      if (unknownSources) history.append(elem('p', '部分来源事实缺少前后对照，本次记录将作为下次来源对照。'));
     }
     if (!acknowledge(item, current)) history.append(elem('p', '浏览器无法保存查看记录，当前页面内仍可对照。'));
     content.replaceChildren(lead);
@@ -459,7 +628,17 @@
     content.append(reasons, missing, next);
     if (!changes.length) content.append(history);
     if (citations.length) content.append(refs);
-    content.append(evidenceSection(citations));
+    content.append(evidenceSection(citations, item));
+    if (asList(item.componentVersions).length || asList(item.evalResults).length) {
+      const metadata = detailSection('决策版本与评测');
+      for (const version of asList(item.componentVersions)) {
+        metadata.append(elem('p', `${version.kind}/${version.name} · ${version.version} · ${version.content_hash || ''}${version.git_commit ? ` · ${version.git_commit}` : ''}`));
+      }
+      for (const result of asList(item.evalResults)) {
+        metadata.append(elem('p', `评测 ${result.component_name} ${result.component_version} · ${result.dataset} · ${result.metric} = ${result.value} · n=${result.n ?? '—'}${result.created_at ? ` · ${result.created_at}` : ''}${result.notes ? ` · ${result.notes}` : ''}`));
+      }
+      content.append(metadata);
+    }
     const back = elem('button', '返回队列');
     back.type = 'button';
     back.addEventListener('click', () => {
@@ -481,7 +660,8 @@
     }
     setChangeBadge(badge, compareView(item));
     detail.hidden = false;
-    detailTitle.focus();
+    if (citationIndex === undefined) detailTitle.focus();
+    else focusCitation(citationIndex);
   }
 
   function appendCell(row, label, ...children) {
@@ -505,8 +685,8 @@
       const opener = elem('button', item.caseId || id, 'worklist-open');
       opener.type = 'button';
       opener.setAttribute('aria-label', `查看询盘 ${item.caseId || id} 的详情`);
-      const change = elem('span', undefined, 'worklist-change');
-      setChangeBadge(change, compareView(item));
+      const change = elem('div', undefined, 'worklist-change');
+      setChangeBadge(change, compareView(item), (citationIndex) => renderDetail(item, change, opener, citationIndex));
       opener.addEventListener('click', () => renderDetail(item, change, opener));
       appendCell(row, '选择', checkbox);
       const amount = Number.isFinite(item.amount) ? currency.format(item.amount) : '金额未知';
@@ -547,6 +727,8 @@
     const run = ++generation;
     const source = mode.value;
     role('refresh').hidden = source !== 'sqlite';
+    role('export').hidden = source !== 'sqlite';
+    role('export-today').hidden = source !== 'sqlite';
     clearResults();
     const from = field('from').value;
     const to = field('to').value;
@@ -643,6 +825,39 @@
   field('page_size').addEventListener('change', resetPage);
   role('retry').addEventListener('click', load);
   role('refresh').addEventListener('click', load);
+  async function downloadExcel(params, button, label) {
+    button.disabled = true;
+    role('status').textContent = `正在导出${label}…`;
+    try {
+      const response = await fetch(`/api/inquiries/export.xlsx?${new URLSearchParams(params)}`);
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(error.error || `HTTP ${response.status}`);
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const anchor = elem('a');
+      anchor.href = url;
+      anchor.download = 'tradedesk-inquiries.xlsx';
+      anchor.click();
+      URL.revokeObjectURL(url);
+      role('status').textContent = `Excel 已下载，内容为${label}的全部结果。`;
+    } catch (error) {
+      role('status').textContent = `Excel 导出失败：${error.message}`;
+    } finally {
+      button.disabled = false;
+    }
+  }
+  role('export').addEventListener('click', () => {
+    const params = Object.fromEntries(['q', 'from', 'to', 'sort', 'filter'].map((key) => [key, field(key).value.trim()]));
+    downloadExcel(params, role('export'), '当前日期、搜索和筛选范围');
+  });
+  role('export-today').addEventListener('click', () => {
+    const today = new Intl.DateTimeFormat('en-CA').format(new Date());
+    const params = Object.fromEntries(['q', 'sort', 'filter'].map((key) => [key, field(key).value.trim()]));
+    params.from = today;
+    params.to = today;
+    downloadExcel(params, role('export-today'), '今天');
+  });
   role('previous').addEventListener('click', () => { page--; load(); });
   role('next').addEventListener('click', () => { page++; load(); });
   role('saved-previous').addEventListener('click', () => { savedPage--; renderSaved(); });

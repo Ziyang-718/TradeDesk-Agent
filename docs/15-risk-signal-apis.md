@@ -223,3 +223,26 @@ python demo/sources_probe.py --domain example.com
 ```
 
 最近一次结果：8 个硬依赖全绿；扩展源中 `certspotter / cloudflare_doh / eu_sanctions / un_sanctions / opensanctions / sec_edgar(偶发)` 可用；`gdelt_media` 因并发被 429（串行即可）。
+
+## 10. 采集器 → SQLite（已实现，A）
+
+B 的脚本放 `data_scraping/`，输出 JSON；A 的接入层负责归一化落库，B 不需要碰数据库。
+
+```bash
+python -m demo.ingest --dir data_scraping/data/output   # 幂等导入
+python -m demo.ingest --file xxx.json --rebuild-fts     # 指定文件
+```
+
+| 输出 `source` | 表 | 关键归一化 |
+| --- | --- | --- |
+| `UN Comtrade` | `trade_flow` | ISO3→ISO2（CHN→CN、DEU→DE、CUB→CU）；`primaryValue`→`value`；USD |
+| `Eurostat Comext` | `trade_flow` | flow 1/2→M/X；`value_in_euros`→`value`；EUR |
+| 中国海关导出 | `trade_flow` | 中文国别（美国/德国/法国…）→ISO2；`value_usd` 优先，否则 CNY |
+| `OpenSanctions` | `sanctions_entity` + `sanctions_fts` | `id`→`entity_id`，name/aliases 归一化后进 FTS |
+
+消费侧（DD agent）：
+- `trade_flow_summary(partner, hs, years=3)` → `flow_3y / trend / hs_matches_product`，按来源优先 Comtrade，同一来源内不混币种；
+- `sanctions_best_match(name)` → FTS 召回 + `difflib` 相似度，`match_score ≥ 0.8` 才替换 fixture 证据。
+
+> 实测：Comtrade 36 行 + Eurostat 8 行导入后，C1/C2/C3/C4 的 `trade_flow` 证据全部变成 `sqlite://trade_flow`；
+> C4 的制裁证据变成 `sqlite://sanctions_entity?list=ofac`（匹配分 1.0），四档结论保持不变。

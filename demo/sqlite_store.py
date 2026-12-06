@@ -1,4 +1,4 @@
-﻿"""SQLite 单写入口（A 维护）。
+"""SQLite 单写入口（A 维护）。
 
 原则（docs/13-abc-parallel-work-plan.md §2）：
 - **唯一 writer**：B/C 不持有业务库连接，只经 Store 的仓库方法写入。
@@ -47,7 +47,44 @@ ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = Path(__file__).with_name("schema.sql")
 DEFAULT_DB = Path(os.environ.get("TRADEDESK_DB", Path(__file__).with_name("tradedesk.db")))
 
-SCHEMA_VERSION = 2  # 2 = evidence_snapshot + 版本化 decision
+SCHEMA_VERSION = 5  # 2=快照/版本化决策 3=trade_flow 4=证据真实性 5=引用/组件版本
+
+MIGRATIONS = [
+    (1, "001_evidence_snapshot"),
+    (2, "002_dashboard_indexes"),
+    (3, "003_trade_flow"),
+    (4, "004_evidence_simulated"),
+    (5, "005_versioning_citations"),
+]
+
+_SANCTIONS_UPSERT = """INSERT OR REPLACE INTO sanctions_entity
+    (list_id, entity_id, schema, name, name_norm, aliases, countries, dataset)
+    VALUES (?,?,?,?,?,?,?,?)"""
+
+
+def _norm_name(value: str) -> str:
+    import re
+    text = re.sub(r"[^\w\s]+", " ", (value or "").lower())
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _iso(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip().upper()
+    return text or None
+
+
+def _number(value: Any) -> float | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    text = str(value).replace(",", "").strip()
+    try:
+        return float(text)
+    except ValueError:
+        return None
 
 
 def connect(path: str | Path | None = None) -> sqlite3.Connection:
@@ -68,6 +105,11 @@ def initialize(path: str | Path | None = None) -> Path:
     try:
         db.executescript(SCHEMA.read_text(encoding="utf-8"))
         db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        for version, name in MIGRATIONS:
+            db.execute(
+                "INSERT OR IGNORE INTO schema_migration(version, name, applied_by) VALUES (?,?,?)",
+                (version, name, "initialize"),
+            )
     finally:
         db.close()
     return target
@@ -127,6 +169,10 @@ class Store:
         )
         self.audit(run_id, "system", "run.started", "run", run_id, after={"kind": kind})
         return run_id
+
+    def run_meta(self, run_id: str) -> dict[str, Any]:
+        row = self.db.execute("SELECT meta_json FROM run WHERE id = ?", (run_id,)).fetchone()
+        return json.loads(row["meta_json"]) if row else {}
 
     def finish_run(self, run_id: str, status: str = "done") -> None:
         self.db.execute(
@@ -239,17 +285,218 @@ class Store:
                 self.db.execute(
                     """INSERT INTO evidence
                        (id, run_id, party_id, kind, subject, source, tool, tool_version,
-                        facts_json, summary, confidence, raw_ref, payload_sha256, retrieved_at, is_sensitive)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                        facts_json, summary, confidence, raw_ref, payload_sha256, retrieved_at,
+                        is_sensitive, is_simulated, license, valid_until, collector_version)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (evidence_id, run_id, party_id, draft.kind, draft.subject, draft.source,
                      draft.tool, draft.tool_version, canonical_json(draft.envelope()), draft.summary,
                      float(draft.confidence), draft.raw_ref, digest,
-                     draft.retrieved_at or now_iso(), int(draft.is_sensitive)),
+                     draft.retrieved_at or now_iso(), int(draft.is_sensitive), int(draft.is_simulated),
+                     draft.license, draft.valid_until, draft.collector_version or draft.tool_version),
                 )
+                self._insert_citations(evidence_id, draft.citations)
                 ids.append(evidence_id)
             self.audit(run_id, "agent:dd", "evidence.appended", "party", party_id,
                        after={"evidence_ids": ids})
         return ids
+
+    def _insert_citations(self, evidence_id: str, citations: Sequence[Any]) -> int:
+        """证据的引用片段；同 (evidence_id, sha256) 幂等。"""
+        written = 0
+        for citation in citations or []:
+            digest = citation.resolved_sha()
+            exists = self.db.execute(
+                "SELECT 1 FROM citation WHERE evidence_id=? AND sha256=?", (evidence_id, digest)
+            ).fetchone()
+            if exists:
+                continue
+            self.db.execute(
+                """INSERT INTO citation
+                   (id, evidence_id, kind, source_uri, publisher, title, quote, locator_json,
+                    language, retrieved_at, accessed_at, license, sha256, confidence, is_simulated)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (new_id("cit"), evidence_id, citation.kind, citation.source_uri,
+                 citation.publisher, citation.title, citation.quote,
+                 canonical_json(citation.locator or {}), citation.language,
+                 citation.retrieved_at or now_iso(), citation.accessed_at or now_iso(),
+                 citation.license, digest, citation.confidence, int(citation.is_simulated)),
+            )
+            written += 1
+        return written
+
+    def citations_for(self, evidence_id: str) -> list[dict[str, Any]]:
+        rows = self.db.execute(
+            "SELECT * FROM citation WHERE evidence_id = ? ORDER BY retrieved_at", (evidence_id,)
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def evidence_provenance(self, party_id: str) -> list[dict[str, Any]]:
+        rows = self.db.execute(
+            "SELECT * FROM v_evidence_provenance WHERE party_id = ? ORDER BY kind", (party_id,)
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    # ---------------------------------------------------- 版本与可追溯性
+    def register_component(
+        self,
+        *,
+        kind: str,
+        name: str,
+        version: str,
+        content_hash: str,
+        config: dict[str, Any] | None = None,
+        git_commit: str | None = None,
+        notes: str | None = None,
+        status: str = "active",
+    ) -> str:
+        """登记一个组件版本（规则/提示词/模型/采集器/解析器…），幂等。"""
+        existing = self.db.execute(
+            "SELECT id FROM component_version WHERE kind=? AND name=? AND version=? AND content_hash=?",
+            (kind, name, version, content_hash),
+        ).fetchone()
+        if existing:
+            return existing["id"]
+        previous = self.db.execute(
+            """SELECT id FROM component_version
+                WHERE kind=? AND name=? AND status='active' AND effective_to IS NULL
+                ORDER BY effective_from DESC LIMIT 1""",
+            (kind, name),
+        ).fetchone()
+        component_id = new_id("cmp")
+        with transaction(self.db):
+            if previous:
+                self.db.execute(
+                    "UPDATE component_version SET effective_to=?, status='retired' WHERE id=?",
+                    (now_iso(), previous["id"]),
+                )
+            self.db.execute(
+                """INSERT INTO component_version
+                   (id, kind, name, version, content_hash, git_commit, config_json,
+                    supersedes_id, status, notes)
+                   VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                (component_id, kind, name, version, content_hash, git_commit,
+                 canonical_json(config or {}), previous["id"] if previous else None, status, notes),
+            )
+            self.audit(None, "system", "component.registered", "component_version", component_id,
+                       after={"kind": kind, "name": name, "version": version})
+        return component_id
+
+    def component_current(self, kind: str, name: str) -> dict[str, Any] | None:
+        row = self.db.execute(
+            """SELECT * FROM component_version
+                WHERE kind=? AND name=? AND status='active' AND effective_to IS NULL
+                ORDER BY effective_from DESC, rowid DESC LIMIT 1""",
+            (kind, name),
+        ).fetchone()
+        return _row_to_dict(row)
+
+    def component_history(self, kind: str, name: str) -> list[dict[str, Any]]:
+        rows = self.db.execute(
+            """SELECT id, version, content_hash, effective_from, effective_to, status, notes
+                 FROM component_version WHERE kind=? AND name=?
+                ORDER BY effective_from DESC, rowid DESC""",
+            (kind, name),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def record_agent_run(
+        self,
+        run_id: str,
+        *,
+        agent: str,
+        agent_version: str | None = None,
+        task_id: str | None = None,
+        kind: str | None = None,
+        model: str | None = None,
+        model_params: dict[str, Any] | None = None,
+        prompt_name: str | None = None,
+        prompt_version: str | None = None,
+        prompt_hash: str | None = None,
+        input_hash: str | None = None,
+        output_hash: str | None = None,
+        tokens_in: int | None = None,
+        tokens_out: int | None = None,
+        cost_usd: float | None = None,
+        latency_ms: int | None = None,
+        status: str = "ok",
+        error: str | None = None,
+    ) -> str:
+        agent_run_id = new_id("agr")
+        self.db.execute(
+            """INSERT INTO agent_run
+               (id, run_id, task_id, agent, agent_version, kind, model, model_params_json,
+                prompt_name, prompt_version, prompt_hash, input_hash, output_hash,
+                tokens_in, tokens_out, cost_usd, latency_ms, status, error)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (agent_run_id, run_id, task_id, agent, agent_version, kind, model,
+             canonical_json(model_params or {}), prompt_name, prompt_version, prompt_hash,
+             input_hash, output_hash, tokens_in, tokens_out, cost_usd, latency_ms, status, error),
+        )
+        return agent_run_id
+
+    def record_match_candidates(
+        self,
+        run_id: str,
+        *,
+        query: str,
+        party_id: str | None,
+        candidates: list[dict[str, Any]],
+        algorithm: str,
+        algorithm_version: str = "1",
+        threshold: float | None = None,
+        chosen: dict[str, Any] | None = None,
+        decision: str = "no_hit",
+    ) -> str:
+        match_id = new_id("mtc")
+        self.db.execute(
+            """INSERT INTO match_candidate
+               (id, run_id, party_id, query, algorithm, algorithm_version, threshold,
+                candidates_json, chosen_entity_id, chosen_list_id, chosen_score, decision)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (match_id, run_id, party_id, query, algorithm, algorithm_version, threshold,
+             canonical_json(candidates[:20]), chosen.get("entity_id") if chosen else None,
+             chosen.get("list_id") if chosen else None,
+             chosen.get("match_score") if chosen else None, decision),
+        )
+        return match_id
+
+    def decision_history(self, inquiry_id: str) -> list[dict[str, Any]]:
+        rows = self.db.execute(
+            """SELECT decision_version, verdict, risk_score, risk_band, rules_version,
+                      engine_version, data_mode, evidence_snapshot_id,
+                      supersedes_decision_id, change_reason, status, created_at
+                 FROM decision WHERE inquiry_id = ?
+                ORDER BY decision_version DESC, created_at DESC""",
+            (inquiry_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def record_eval(
+        self,
+        *,
+        component_kind: str,
+        component_name: str,
+        component_version: str,
+        dataset: str,
+        metric: str,
+        value: float,
+        n: int | None = None,
+        run_id: str | None = None,
+        notes: str | None = None,
+    ) -> str:
+        eval_id = new_id("evl")
+        self.db.execute(
+            """INSERT INTO eval_result
+               (id, component_kind, component_name, component_version, dataset, metric, value, n, run_id, notes)
+               VALUES (?,?,?,?,?,?,?,?,?,?)""",
+            (eval_id, component_kind, component_name, component_version, dataset, metric,
+             float(value), n, run_id, notes),
+        )
+        return eval_id
+
+    def schema_migrations(self) -> list[dict[str, Any]]:
+        rows = self.db.execute("SELECT * FROM schema_migration ORDER BY version").fetchall()
+        return [dict(row) for row in rows]
 
     def record_tool_call(
         self,
@@ -341,10 +588,13 @@ class Store:
         assessment_id = new_id("ra")
         self.db.execute(
             """INSERT INTO risk_assessment
-               (id, run_id, party_id, rules_version, evidence_snapshot_id, dimension_json,
+               (id, run_id, party_id, rules_version, engine_version, weights_hash, thresholds_hash,
+                feature_version, code_commit, data_mode, evidence_snapshot_id, dimension_json,
                 total_score, band, hard_stops_json, missing_json, evidence_ids_json)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
-            (assessment_id, run_id, party_id, assessment.rules_version, snapshot_id,
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (assessment_id, run_id, party_id, assessment.rules_version, assessment.engine_version,
+             assessment.weights_hash, assessment.thresholds_hash, assessment.feature_version,
+             assessment.code_commit, assessment.data_mode, snapshot_id,
              canonical_json(assessment.dimension_scores), assessment.total_score, assessment.band,
              canonical_json(assessment.hard_stops), canonical_json(assessment.missing_evidence),
              canonical_json(assessment.evidence_ids)),
@@ -360,8 +610,10 @@ class Store:
         snapshot_id: str,
         decision: DecisionDraft,
         assessment: Assessment | None = None,
+        data_mode: str | None = None,
+        change_reason: str | None = None,
     ) -> tuple[str, bool]:
-        """原子写入 assessment + decision + audit。返回 (decision_id, created)。"""
+        """原子写入 assessment + decision + audit；同一询盘自动递增 decision_version。"""
         existing = self.db.execute(
             """SELECT id FROM decision
                WHERE inquiry_id = ? AND rules_version = ? AND evidence_snapshot_id = ?""",
@@ -370,6 +622,15 @@ class Store:
         if existing:
             return existing["id"], False
         decision_id = new_id("dec")
+        previous = self.db.execute(
+            """SELECT id, decision_version FROM decision WHERE inquiry_id = ?
+                ORDER BY decision_version DESC, created_at DESC LIMIT 1""",
+            (inquiry_id,),
+        ).fetchone()
+        version = int(previous["decision_version"]) + 1 if previous else 1
+        if data_mode is None:
+            meta_row = self.db.execute("SELECT meta_json FROM run WHERE id=?", (run_id,)).fetchone()
+            data_mode = json.loads(meta_row["meta_json"]).get("data_mode", "fixture") if meta_row else "fixture"
         with transaction(self.db):
             if assessment is not None:
                 self.save_assessment(run_id, party_id, snapshot_id, assessment)
@@ -377,13 +638,16 @@ class Store:
                 """INSERT INTO decision
                    (id, run_id, inquiry_id, party_id, verdict, risk_score, risk_band,
                     evidence_snapshot_id, hard_stops_json, conditions_json, narrative_json,
-                    missing_json, evidence_ids_json, rules_version, status)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    missing_json, evidence_ids_json, rules_version, engine_version,
+                    decision_version, supersedes_decision_id, change_reason, data_mode, status)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (decision_id, run_id, inquiry_id, party_id, decision.verdict, decision.risk_score,
                  decision.risk_band, snapshot_id, canonical_json(decision.hard_stops),
                  canonical_json(decision.conditions), canonical_json(decision.narrative),
                  canonical_json(decision.missing_evidence), canonical_json(decision.evidence_ids),
-                 decision.rules_version, decision.status),
+                 decision.rules_version, assessment.engine_version if assessment else None,
+                 version, previous["id"] if previous else None, change_reason, data_mode,
+                 decision.status),
             )
             self.audit(run_id, "agent:decision", "decision.created", "decision", decision_id,
                        after={"verdict": decision.verdict, "snapshot_id": snapshot_id,
@@ -659,6 +923,167 @@ class Store:
             (expr, limit),
         ).fetchall()
         return [dict(row) for row in rows]
+
+    def upsert_sanctions(self, rows: Iterable[dict[str, Any]], *, list_id: str = "os",
+                         dataset: str = "opensanctions") -> int:
+        """写入采集器产出的制裁实体（OpenSanctions 等），幂等。"""
+        batch: list[tuple[Any, ...]] = []
+        written = 0
+        for row in rows:
+            name = (row.get("name") or "").strip()
+            if not name:
+                continue
+            aliases = row.get("aliases") or []
+            if isinstance(aliases, list):
+                aliases = "; ".join(str(a) for a in aliases)
+            countries = row.get("countries") or []
+            if isinstance(countries, list):
+                countries = "; ".join(str(c) for c in countries)
+            batch.append((
+                list_id, str(row.get("entity_id") or row.get("id") or ""),
+                row.get("schema") or row.get("type"), name,
+                _norm_name(name + " " + str(aliases).replace(";", " ")),
+                str(aliases)[:2000], str(countries)[:200], row.get("dataset") or dataset,
+            ))
+            if len(batch) >= 2000:
+                self.db.executemany(_SANCTIONS_UPSERT, batch)
+                written += len(batch)
+                batch.clear()
+        if batch:
+            self.db.executemany(_SANCTIONS_UPSERT, batch)
+            written += len(batch)
+        self.db.commit()
+        return written
+
+    def rebuild_sanctions_fts(self) -> int:
+        self.db.execute("DELETE FROM sanctions_fts")
+        self.db.execute(
+            "INSERT INTO sanctions_fts(name, aliases, entity_id, list_id) "
+            "SELECT name, COALESCE(aliases,''), entity_id, list_id FROM sanctions_entity"
+        )
+        self.db.commit()
+        return int(self.db.execute("SELECT COUNT(*) FROM sanctions_fts").fetchone()[0])
+
+    def sanctions_candidates_scored(self, name: str, *, limit: int = 50) -> list[dict[str, Any]]:
+        """候选召回 + 归一化相似度打分，返回 top-N（保留检索依据，供审计）。"""
+        import difflib
+        target = _norm_name(name)
+        if not target:
+            return []
+        scored: list[dict[str, Any]] = []
+        for row in self.sanctions_search(name, limit=limit):
+            best_score = 0.0
+            for alias in (row["name"], *(row.get("aliases") or "").split(";")):
+                alias = _norm_name(alias)
+                if len(alias) < 3:
+                    continue
+                score = difflib.SequenceMatcher(None, target, alias).ratio()
+                if target in alias or alias in target:
+                    score = max(score, 0.92)
+                best_score = max(best_score, score)
+            scored.append({**row, "match_score": round(best_score, 4)})
+        scored.sort(key=lambda item: item["match_score"], reverse=True)
+        return scored
+
+    def sanctions_best_match(self, name: str, *, limit: int = 50) -> dict[str, Any] | None:
+        """最高分候选；无候选返回 None。"""
+        scored = self.sanctions_candidates_scored(name, limit=limit)
+        if not scored:
+            return None
+        best = dict(scored[0])
+        best["matched_name"] = best["name"]
+        return best
+
+    # ------------------------------------------------------ 采集器：贸易流水
+    def upsert_trade_flow(self, rows: Iterable[dict[str, Any]], *, source: str,
+                          raw_ref: str | None = None, fetched_at: str | None = None) -> int:
+        """写入 Comtrade/Eurostat/海关导出记录，按业务键幂等。"""
+        written = 0
+        batch: list[tuple[Any, ...]] = []
+        for row in rows:
+            record = {
+                "reporter": _iso(row.get("reporter")),
+                "partner": _iso(row.get("partner")),
+                "hs_code": str(row.get("hs_code") or "").strip() or None,
+                "flow": str(row.get("flow") or "").upper() or None,
+                "period": str(row.get("period") or "").strip() or None,
+                "value": _number(row.get("value")),
+                "currency": (row.get("currency") or "").upper() or None,
+                "qty": _number(row.get("qty")),
+                "qty_unit": row.get("qty_unit"),
+            }
+            if not record["hs_code"] and not record["value"]:
+                continue
+            key = f"tf_{sha256_hex([source, record])[:24]}"
+            batch.append((
+                key, source, record["reporter"], record["partner"], record["hs_code"],
+                record["flow"], record["period"], record["value"], record["currency"],
+                record["qty"], record["qty_unit"], canonical_json(row),
+                fetched_at, raw_ref,
+            ))
+            if len(batch) >= 1000:
+                written += self._insert_trade(batch)
+                batch.clear()
+        if batch:
+            written += self._insert_trade(batch)
+        self.db.commit()
+        return written
+
+    def _insert_trade(self, batch: list[tuple[Any, ...]]) -> int:
+        before = self.db.total_changes
+        self.db.executemany(
+            """INSERT OR IGNORE INTO trade_flow
+               (id, source, reporter, partner, hs_code, flow, period, value, currency,
+                qty, qty_unit, extra_json, fetched_at, raw_ref)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            batch,
+        )
+        return self.db.total_changes - before
+
+    def trade_flow_summary(self, partner: str | None, hs_code: str | None, *, years: int = 3) -> dict[str, Any] | None:
+        """按目的国 + HS 汇总近 N 期贸易流水；返回可直接进 EvidenceDraft.facts 的字典。"""
+        partner = _iso(partner)
+        hs = (hs_code or "").strip()
+        if not partner or not hs:
+            return None
+        rows = self.db.execute(
+            """SELECT source, currency, period, value, flow
+                 FROM trade_flow
+                WHERE partner = ?
+                  AND (hs_code = ? OR hs_code LIKE ? OR ? LIKE hs_code || '%')
+                  AND value IS NOT NULL
+                ORDER BY period DESC""",
+            (partner, hs, f"{hs}%", hs),
+        ).fetchall()
+        if not rows:
+            return None
+        # 单一来源、单一币种，避免把 EUR/USD 混加
+        groups: dict[tuple[str, str], list[Any]] = {}
+        for row in rows:
+            groups.setdefault((row["source"], row["currency"] or ""), []).append(row)
+        source, currency = max(groups, key=lambda k: len(groups[k]))
+        series = groups[(source, currency)][:years]
+        values = [float(r["value"]) for r in series]
+        trend = "flat"
+        if len(values) >= 2:
+            latest, prev = values[0], values[1]
+            if prev and latest > prev * 1.1:
+                trend = "up"
+            elif prev and latest < prev * 0.9:
+                trend = "down"
+        return {
+            "flow_3y": round(sum(values), 2),
+            "latest_value": round(values[0], 2),
+            "periods": len(values),
+            "trend": trend,
+            "hs_matches_product": True,
+            "source": source,
+            "currency": currency,
+            "latest_period": series[0]["period"],
+        }
+
+    def trade_flow_rows(self) -> int:
+        return int(self.db.execute("SELECT COUNT(*) FROM trade_flow").fetchone()[0])
 
 
 def insert_message(

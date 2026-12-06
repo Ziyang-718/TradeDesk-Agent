@@ -130,12 +130,74 @@
         summary: `${row.buyer}（${row.caseId}）复核时取得登记号，核对主体名称与存续状态。`,
       });
     }
+    if (row.id === exampleId) citations.push(...contextCitations(row, advanced));
     return {
       ...row,
       citations,
       hardStops: row.hardStops.map((rule) => ({ ...rule, evidence_ids: [id] })),
       conditions: row.conditions.map((condition) => ({ ...condition, evidence_ids: [id] })),
     };
+  }
+
+  function contextCitations(row, advanced) {
+    const retrievedAt = advanced ? '2026-12-07T09:00:00.000Z' : row.receivedAt;
+    const batchId = advanced ? 'fixture-import-002' : 'fixture-import-001';
+    const provenance = { batchId, sourceUpdatedAt: retrievedAt };
+    return [
+      {
+        id: `fixture:${row.caseId}:entity`,
+        kind: 'sanctions_screen',
+        source: '模拟名单导入',
+        retrievedAt,
+        summary: advanced ? '虚构实体新增的别名与样例买家名称相同，需核对主体标识。' : '虚构实体的原有别名与样例买家名称不同。',
+        entity: {
+          id: 'fixture-entity-001',
+          name: '虚构名单实体 001',
+          aliases: advanced ? ['虚构别名 001', row.buyer] : ['虚构别名 001'],
+          countries: [row.country],
+          type: 'organization',
+          programs: ['示例项目'],
+          datasets: ['示例名单'],
+          keywords: ['模拟筛查'],
+          url: null,
+          lastChange: retrievedAt,
+        },
+        provenance: {
+          ...provenance,
+          locator: 'fixtures/sanctions/entity-001',
+          coverage: '仅含虚构名单实体 001',
+          method: '离线样例批次导入',
+        },
+      },
+      {
+        id: `fixture:${row.caseId}:trade`,
+        kind: 'trade_flow',
+        source: '模拟 Comtrade 月度数据',
+        retrievedAt,
+        summary: advanced ? '样例 10 月进口额由 1,240,000 美元修订为 1,310,000 美元。11 月数据缺失。' : '样例覆盖 9、10 月。11 月数据缺失。',
+        trade: {
+          reporter: row.country,
+          partner: 'CN',
+          flow: 'import',
+          hs: '9405',
+          frequency: 'monthly',
+          metric: 'trade_value',
+          unit: 'USD',
+          points: [
+            { period: '2026-09', value: 1_180_000 },
+            { period: '2026-10', value: advanced ? 1_310_000 : 1_240_000 },
+            { period: '2026-11', value: null },
+          ],
+          coverage: '2026-09 至 2026-11，2026-11 缺失',
+        },
+        provenance: {
+          ...provenance,
+          locator: `fixtures/comtrade/${row.country}/CN/9405`,
+          coverage: '2026-09 至 2026-11，2026-11 缺失',
+          method: '使用 Comtrade 字段的离线模拟统计',
+        },
+      },
+    ];
   }
 
   function advanceExample() {

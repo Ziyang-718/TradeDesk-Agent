@@ -24,6 +24,8 @@
 | [docs/13-abc-parallel-work-plan.md](docs/13-abc-parallel-work-plan.md) | ABC 并行一致性计划（数据流、冻结契约、合并 DoD） |
 | [docs/14-day1-roadmap.md](docs/14-day1-roadmap.md) | **Day-1 路线图**：A/B/C 泳道图 + Gantt（含 PNG） |
 | [docs/15-risk-signal-apis.md](docs/15-risk-signal-apis.md) | **风险信号 API 选型**：按维度选源、字段映射、优先级与合规 |
+| [docs/16-metadata-versioning.md](docs/16-metadata-versioning.md) | **元数据与版本化**：引用、组件版本、决策历史与检索 |
+| [docs/db/README.md](docs/db/README.md) | **数据库架构**：28 张表、数据流、不变量、维护与迁移 |
 
 ## 1 天 Demo 资产（`demo/`）
 
@@ -82,4 +84,6 @@ make test        # lint + type + unit + contracts-check（离线，不联网）
 
 ## 当前状态
 
-设计阶段（v0.1）。代码骨架随 P0 落地，见 [docs/05-roadmap.md](docs/05-roadmap.md)。
+设计 + 可运行 Demo（v0.1）：4 案例端到端跑通，24+ 测试全绿。
+
+> ⚠️ 数据真实性：制裁名单（19,630 条）与贸易流水（44 条）来自真实 API；4 条询盘与买家背调证据是 synthetic fixture，is_simulated=1 标记，**不可当作已完成核验**。详见 [demo/README.md](demo/README.md#数据真实性重要)。

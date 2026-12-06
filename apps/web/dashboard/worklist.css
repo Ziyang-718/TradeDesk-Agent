@@ -46,8 +46,24 @@
 .worklist-citations { padding-inline-start: 26px; }
 .worklist-citation { padding: 10px 8px; scroll-margin: 16px; }
 .worklist-citation:is(:target, :focus) { background: #f0f8c8; outline: 2px solid var(--ink); }
+.worklist-source-citation { margin: 8px 0; padding: 8px; border: 1px solid var(--line); background: var(--paper); }
+.worklist-source-citation summary { cursor: pointer; font-weight: 600; }
+.worklist-source-citation blockquote { margin: 8px 0; padding-inline-start: 12px; border-inline-start: 3px solid var(--ink); white-space: pre-wrap; }
 .worklist-detail a { color: #244e40; text-underline-offset: 3px; }
 .worklist-citation-ref { display: inline-block; padding-inline: 4px; font: 700 12px var(--mono); }
+.evidence-context { margin-top: 12px; border-left: 3px solid var(--ink); padding-left: 12px; max-width: 66rem; }
+.evidence-context h5 { font-size: 16px; margin: 12px 0 8px; }
+.evidence-context table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 14px; }
+.evidence-context :is(th, td) { text-align: left; padding: 6px; border-bottom: 1px solid var(--line); }
+.evidence-context thead { background: var(--paper); }
+.evidence-fields { display: grid; grid-template-columns: minmax(6em, 0.35fr) 1fr; gap: 4px 12px; font-size: 13px; }
+.evidence-fields dt { color: #515349; }
+.evidence-fields dd { margin: 0; }
+.evidence-series caption { text-align: left; font-weight: bold; border-bottom: 2px solid; padding: 6px; }
+.evidence-series td:first-child { width: 30%; }
+.evidence-series td:last-child { position: relative; font-variant-numeric: tabular-nums; }
+.evidence-bar { position: absolute; inset: 4px auto 4px 0; background: #dcebb6; }
+.evidence-bar + span { position: relative; }
 @media (min-width: 721px) {
   .worklist-table td:nth-child(4) { min-width: 12em; }
 }

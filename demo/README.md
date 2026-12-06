@@ -117,6 +117,87 @@ python -m pytest demo/tests -q
 
 `--fresh` 会重建整库并从 `demo/raw/` 重新灌名单——因为 audit/assessment 是 append-only，不能删行。
 
+## 采集器 → 数据库（B 的爬虫接入）
+
+`data_scraping/` 里的脚本产出 JSON，本层负责归一化落库：
+
+```bash
+# 1) B 跑采集器（示例，输出在 data_scraping/data/output/*.json）
+cd data_scraping
+python comtrade_fetch.py --reporters CHN --partners DE,FR,US,CU --hs 9405,3924,8516 \
+       --flows X --periods 2021,2022,2023 --batch-periods 1
+python eurostat_comext_fetch.py --reporters DE,FR --partners CN --products 9405,3924 --flows 1 --time 2022,2023
+cd ..
+
+# 2) 灌进 SQLite（幂等，可重复跑）
+python -m demo.ingest --dir data_scraping/data/output
+
+# 3) 重跑案例：DD agent 会优先用库里的数据生成 trade_flow / sanctions evidence
+python -m demo.run --all --fresh
+```
+
+| 采集器输出 | 落库位置 | 消费方式 |
+| --- | --- | --- |
+| UN Comtrade | `trade_flow`（ISO3→ISO2 归一，USD） | `trade_flow_summary(partner, hs)` → `trade_flow` evidence |
+| Eurostat Comext | `trade_flow`（EUR，flow 1/2→M/X） | 同上（按来源优先 Comtrade，避免混币种） |
+| 中国海关手工导出 | `trade_flow`（中文国别→ISO2） | 同上 |
+| OpenSanctions | `sanctions_entity` + `sanctions_fts` | `sanctions_best_match(name)` → `sanctions_screen` evidence |
+
+**优先级**：有库内数据就用库（`source=sqlite://…`），没有才回落到 `cases.json` 里的 `mock_evidence`。
+这样 B 的采集器一上线，案例自动从"模拟"切换到"真实数据"，不需要改 agent 代码。
+
+`--fresh` 会重建整库并自动从 `demo/raw/` + `data_scraping/data/output/` 恢复参考数据。
+
+## 元数据与版本（可追溯）
+
+每次运行都会记录：
+
+- `decision_version`：同一询盘重算时递增，旧版本保留
+- `rules_version` / `engine_version`：规则文件版本 + 规则引擎实现哈希
+- `data_mode`：fixture / live，一眼看出结论是否可信
+- `citation`：原文片段 + locator（json_pointer / page / line）+ 来源与许可
+- `agent_run`：agent 版本、输入输出哈希、耗时、状态
+- `match_candidate`：实体匹配候选、阈值、最终选择
+
+```bash
+python -m demo.history --case C4_sanctions           # 决策历史 + 证据 + 引用
+python -m demo.history --case C4_sanctions --matches # 实体匹配候选
+python -m demo.history --components                  # 当前生效的组件版本
+python -m demo.history --migrations                  # schema 迁移台账
+```
+
+设计说明与「还值得保留哪些 meta data」见 [docs/16-metadata-versioning.md](../docs/16-metadata-versioning.md)。
+数据库表结构、数据流、不变量与维护方式见 [docs/db/README.md](../docs/db/README.md)。
+
+## 数据真实性（重要）
+
+库里的数据是**混合体**，必须分清：
+
+| 类别 | 来源 | 真实性 | 标记 |
+| --- | --- | --- | --- |
+| 制裁名单 19,630 条 | OFAC `sdn.csv` 下载 | ✅ 真实 | `is_simulated=0` |
+| 贸易流水 44 条 | Comtrade / Eurostat API | ✅ 真实 | `is_simulated=0` |
+| 4 条询盘 + 买家主体 | `cases.example.json` 手写 | ❌ 合成 | `run.meta.data_mode=fixture` |
+| 域名/邮箱/工商证据 18 条 | fixture 里的 `mock_evidence` | ❌ 合成 | `is_simulated=1`，`source=fixture://…` |
+
+**为什么要标记**：fixture 的 `source` 原本写成 `rdap://…`、`dns://…`，看起来像抓取结果。2026-12-06 的核对显示这与现实不符：
+
+| 域名 | fixture 声称 | 实际 |
+| --- | --- | --- |
+| carrefour.com | 注册 1996（10100 天） | 注册 1995-10-25（11364 天），MX 存在 |
+| hansa-gmbh.de | 企业 MX，注册 2014 | **无 MX**（收不到企业邮件），RDAP 超时 |
+| global-home-supply-ltd.com | 注册 45 天 | **未注册**（RDAP 404） |
+| anglocaribbean-ltd.com | 注册 90 天 | **未注册**（RDAP 404） |
+
+所以：**C1/C3/C4 的背调证据目前是捏造的，C2 的域名真实但注册日期是编的**。演示时若展示"已核验"，属于误导。
+
+当前处理：
+1. 合成证据一律 `is_simulated=1` + `source` 前缀 `fixture://`，看板/导出可据此打标；
+2. `run.meta.data_mode=fixture`，决策页应显示"夹具数据"横幅；
+3. 真实采集器接入后，DD agent 会优先写 `is_simulated=0` 的证据，逐步替换。
+
+**要变成真数据**，还需要 B 补三个实体级采集器：`domain-intel`（RDAP+DoH）、`company-registry`（GLEIF/VIES/FR）、`sanctions-db`（已有，走本地库）。这三个接上后，把 `cases.example.json` 的 `mock_evidence` 删掉即可全真。
+
 ## 已验证的踩坑（当天直接避开）
 
 1. **FTS5 的 AND 语义会漏**：`MATCH '"NATIONAL" "BANK" "OF" "CUBA"'` 只要有一个词不在名称里就返回 0。正确做法：FTS 用 OR/前缀取候选 200 条，再用 `rapidfuzz.fuzz.token_set_ratio` 打分，取 max。

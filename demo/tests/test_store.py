@@ -41,7 +41,7 @@ def make_inquiry(store, case_id="C1"):
 
 
 def test_initialize_sets_schema_version(store):
-    assert store.user_version() == 2
+    assert store.user_version() == 5
     tables = {row[0] for row in store.db.execute(
         "SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"evidence_snapshot", "decision", "task", "audit_event"} <= tables

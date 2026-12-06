@@ -10,16 +10,21 @@ import mimetypes
 import os
 import re
 import sqlite3
+from io import BytesIO
+from zipfile import ZIP_DEFLATED, ZipFile
 from contextlib import closing
 from datetime import date, timedelta
+from html import escape
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 if __package__:
+    from .dashboard_evidence import structured_citation
     from .sqlite_store import DEFAULT_DB, ROOT
 else:
+    from dashboard_evidence import structured_citation
     from sqlite_store import DEFAULT_DB, ROOT
 
 
@@ -36,6 +41,7 @@ ASSETS = {
     "/worklist.js": "worklist.js",
     "/worklist.css": "worklist.css",
     "/worklist-sample.js": "worklist-sample.js",
+    "/evidence-card.js": "evidence-card.js",
 }
 SORTS = {
     "newest": "i.received_at DESC, i.id DESC",
@@ -83,7 +89,8 @@ SELECT i.id, i.case_id AS caseId, i.received_at AS receivedAt,
 """
 CITATIONS = """
 SELECT d.id AS decisionId, e.id, e.source, e.retrieved_at AS retrievedAt,
-       e.summary, e.kind
+       e.summary, e.kind, e.collector_version AS collectorVersion, e.license, e.valid_until AS validUntil,
+       CASE WHEN e.kind IN ('sanctions_screen', 'trade_flow') THEN e.facts_json END AS factsJson
 FROM json_each(:decision_ids) AS page
 JOIN decision AS d ON d.id = page.value
 JOIN inquiry AS i ON i.id = d.inquiry_id AND i.run_id = d.run_id
@@ -97,6 +104,16 @@ JOIN evidence AS e
 WHERE cited.type = 'text' AND e.is_sensitive = 0
 GROUP BY d.id, e.id
 ORDER BY d.id, MIN(cited.key)
+"""
+SOURCE_CITATIONS = """
+SELECT c.evidence_id AS evidenceId, c.id, c.kind, c.source_uri AS sourceUri,
+       c.publisher, c.title, c.quote, c.locator_json AS locator,
+       c.retrieved_at AS retrievedAt, c.license, c.confidence, c.is_simulated AS isSimulated
+FROM json_each(:evidence_ids) AS page
+JOIN citation AS c ON c.evidence_id = page.value
+JOIN evidence AS e ON e.id = c.evidence_id
+WHERE c.is_simulated = 0 AND e.is_sensitive = 0
+ORDER BY c.evidence_id, c.retrieved_at DESC, c.id
 """
 
 
@@ -125,16 +142,16 @@ def as_list(value: str | None) -> list:
     return result if isinstance(result, list) else []
 
 
-def query_inquiries(db_path: Path, query: str) -> dict:
+def query_inquiries(db_path: Path, query: str, *, allow_export: bool = False) -> dict:
     if len(query) > 4096:
         raise ValueError("Query string is too long")
     values = parse_qs(query, keep_blank_values=True, max_num_fields=16)
     defaults = {
         "q": "", "from": "", "to": "", "sort": "newest", "filter": "all",
-        "page": "1", "page_size": "25",
+        "page": "1", "page_size": "25", "export": "",
     }
     for key, supplied in values.items():
-        if key not in defaults or len(supplied) != 1:
+        if key not in defaults or (key == "export" and not allow_export) or len(supplied) != 1:
             raise ValueError("Invalid or repeated query parameter")
         defaults[key] = supplied[0]
 
@@ -151,6 +168,7 @@ def query_inquiries(db_path: Path, query: str) -> dict:
         raise ValueError("Invalid sort or filter")
     page = parse_int(defaults["page"], "page", 999_999_999)
     page_size = parse_int(defaults["page_size"], "page_size", 100)
+    export = defaults["export"] == "xlsx"
 
     predicates = []
     parameters = {}
@@ -180,33 +198,166 @@ def query_inquiries(db_path: Path, query: str) -> dict:
         page = min(page, pages)
         offset = (page - 1) * page_size
         rows = []
-        if offset < total:
+        if export:
+            if total > 100_000:
+                raise ValueError("Export is limited to 100,000 matching inquiries")
+            rows = db.execute(
+                f"{SELECT} {JOIN} {where} ORDER BY {SORTS[sort]}", parameters
+            ).fetchall()
+        elif offset < total:
             rows = db.execute(
                 f"{SELECT} {JOIN} {where} ORDER BY {SORTS[sort]} LIMIT :limit OFFSET :offset",
                 dict(parameters, limit=page_size, offset=offset),
             ).fetchall()
         citations = {}
+        source_citations = {}
+        evidence_versions = {}
+        version_metadata = {}
+        evaluation_metadata = {}
         decision_ids = [row["decisionId"] for row in rows if row["decisionId"] is not None]
         if decision_ids:
             for row in db.execute(CITATIONS, {"decision_ids": json.dumps(decision_ids)}):
                 citation = dict(row)
                 decision_id = citation.pop("decisionId")
+                citation.update(structured_citation(citation["kind"], citation.pop("factsJson")))
                 citations.setdefault(decision_id, []).append(citation)
+            evidence_ids = list(dict.fromkeys(
+                citation["id"] for values in citations.values() for citation in values
+            ))
+            if evidence_ids:
+                for citation in db.execute(SOURCE_CITATIONS, {"evidence_ids": json.dumps(evidence_ids)}):
+                    source_citations.setdefault(citation["evidenceId"], []).append(dict(citation))
+            evidence_versions = {}
+            for row in db.execute(
+                """SELECT e.id AS evidence_id, c.id, c.kind, c.name, c.version,
+                          c.content_hash, c.git_commit, c.effective_from
+                     FROM json_each(:evidence_ids) AS page
+                     JOIN evidence e ON e.id=page.value
+                     JOIN component_version c ON c.version=e.collector_version
+                    ORDER BY e.id, c.effective_from DESC""",
+                {"evidence_ids": json.dumps(evidence_ids)},
+            ):
+                evidence_versions.setdefault(row["evidence_id"], []).append(dict(row))
+            for row in db.execute(
+                """SELECT d.id AS decision_id, c.kind, c.name, c.version, c.content_hash,
+                          c.git_commit, c.config_json, c.effective_from
+                     FROM json_each(:decision_ids) AS page
+                     JOIN decision d ON d.id=page.value
+                     JOIN component_version c ON
+                       (c.version=d.rules_version OR c.name=d.rules_version OR
+                        c.version=d.engine_version OR c.name=d.engine_version)
+                    ORDER BY d.id, c.kind, c.effective_from DESC""",
+                {"decision_ids": json.dumps(decision_ids)},
+            ):
+                version_metadata.setdefault(row["decision_id"], []).append(dict(row))
+            for row in db.execute(
+                """SELECT d.id AS decision_id, e.id, e.component_kind, e.component_name,
+                          e.component_version, e.dataset, e.metric, e.value, e.n, e.notes, e.created_at
+                     FROM json_each(:decision_ids) AS page
+                     JOIN decision d ON d.id=page.value
+                     JOIN eval_result e ON e.component_version IN (d.rules_version,d.engine_version)
+                    ORDER BY d.id, e.created_at DESC""",
+                {"decision_ids": json.dumps(decision_ids)},
+            ):
+                evaluation_metadata.setdefault(row["decision_id"], []).append(dict(row))
 
     items = []
     for row in rows:
         item = dict(row)
-        item["citations"] = citations.get(item.pop("decisionId"), [])
+        decision_id = item.pop("decisionId")
+        item["citations"] = citations.get(decision_id, [])
+        for citation in item["citations"]:
+            citation["citations"] = source_citations.get(citation["id"], [])
+            citation["componentVersions"] = evidence_versions.get(citation["id"], [])
+        item["componentVersions"] = version_metadata.get(decision_id, [])
+        item["evalResults"] = evaluation_metadata.get(decision_id, [])
         for field in ("amount", "score"):
             if isinstance(item[field], float) and not math.isfinite(item[field]):
                 item[field] = None
         for field in ("hardStops", "missing", "conditions"):
             item[field] = as_list(item[field])
         items.append(item)
-    return {
+    result = {
         "items": items, "total": total, "page": page, "pageSize": page_size,
         "databaseId": identity,
     }
+    if export:
+        result["exportRows"] = items
+    return result
+
+
+def export_xlsx(items: list[dict]) -> bytes:
+    """Create a small, dependency-free XLSX workbook using inline string cells."""
+    columns = [
+        ("询盘编号", "caseId"), ("买家", "buyer"), ("国家", "country"),
+        ("收到时间", "receivedAt"), ("金额 USD", "amount"), ("付款条件", "payment"),
+        ("建议结论", "verdict"), ("风险分数", "score"), ("硬停规则", "hardStops"),
+        ("缺失证据", "missing"), ("推进条件", "conditions"),
+        ("来源摘要", "citations"), ("组件版本", "componentVersions"),
+        ("评测结果", "evalResults"),
+    ]
+    def value(item: dict, key: str) -> str:
+        raw = item.get(key)
+        if key in {"hardStops", "missing", "conditions", "citations", "componentVersions", "evalResults"}:
+            return json.dumps(raw or [], ensure_ascii=False, separators=(",", ":"))
+        text = "" if raw is None else str(raw)
+        text = "".join(char for char in text if char in "\t\n\r" or ord(char) >= 32)
+        return text[:32_767]
+    rows = [[label for label, _ in columns]]
+    rows.extend([[value(item, key) for _, key in columns] for item in items])
+    def column_name(index: int) -> str:
+        result = ""
+        while index:
+            index, remainder = divmod(index - 1, 26)
+            result = chr(65 + remainder) + result
+        return result
+    sheet_rows = []
+    for row_number, row in enumerate(rows, 1):
+        cells = []
+        for column, text in enumerate(row, 1):
+            cell_ref = f"{column_name(column)}{row_number}"
+            numeric = row_number > 1 and columns[column - 1][1] in {"amount", "score"}
+            if numeric and text:
+                try:
+                    number = float(text)
+                    if math.isfinite(number):
+                        cells.append(f'<c r="{cell_ref}"><v>{number}</v></c>')
+                        continue
+                except ValueError:
+                    pass
+            cells.append(f'<c r="{cell_ref}" t="inlineStr"><is><t xml:space="preserve">{escape(text)}</t></is></c>')
+        sheet_rows.append(f'<row r="{row_number}">{"".join(cells)}</row>')
+    sheet = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+             '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+             + "".join(sheet_rows) + '</sheetData></worksheet>')
+    workbook = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+                'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+                '<sheets><sheet name="询盘结果" sheetId="1" r:id="rId1"/></sheets></workbook>')
+    parts = {
+        "[Content_Types].xml": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            '<Default Extension="xml" ContentType="application/xml"/>'
+            '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+            '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+            '</Types>',
+        "_rels/.rels": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
+            '</Relationships>',
+        "xl/workbook.xml": workbook,
+        "xl/_rels/workbook.xml.rels": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+            '</Relationships>',
+        "xl/worksheets/sheet1.xml": sheet,
+    }
+    output = BytesIO()
+    with ZipFile(output, "w", ZIP_DEFLATED) as archive:
+        for name, content in parts.items():
+            archive.writestr(name, content)
+    return output.getvalue()
 
 
 class DashboardServer(ThreadingHTTPServer):
@@ -251,6 +402,29 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "Inquiry database unavailable"})
             else:
                 self.send_json(HTTPStatus.OK, result)
+            return
+        if url.path == "/api/inquiries/export.xlsx":
+            try:
+                params = dict(parse_qs(url.query, keep_blank_values=True, max_num_fields=16))
+                if any(len(values) != 1 for values in params.values()):
+                    raise ValueError("Repeated export parameter")
+                params["export"] = ["xlsx"]
+                result = query_inquiries(self.server.db_path, urlencode(params, doseq=True), allow_export=True)
+                body = export_xlsx(result["exportRows"])
+            except ValueError as error:
+                self.send_json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
+            except (sqlite3.Error, OSError) as error:
+                self.log_error("Inquiry export failed: %s", error)
+                self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "Inquiry database unavailable"})
+            else:
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Content-Disposition", 'attachment; filename="tradedesk-inquiries.xlsx"')
+                self.end_headers()
+                self.wfile.write(body)
             return
         name = ASSETS.get(url.path)
         if name:

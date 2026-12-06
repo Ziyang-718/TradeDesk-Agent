@@ -1,0 +1,11 @@
+{
+  "source": "OpenSanctions",
+  "fetched_at": "2026-12-06T00:00:00+00:00",
+  "count": 2,
+  "results": [
+    {"id": "NK-test-001", "schema": "Company", "name": "ANGLO-CARIBBEAN CO., LTD.",
+     "aliases": ["ANGLO CARIBBEAN"], "countries": ["cu"], "dataset": "us_ofac_sdn"},
+    {"id": "NK-test-002", "schema": "Company", "name": "SOME UNRELATED TRADING LLC",
+     "aliases": [], "countries": ["ae"], "dataset": "eu_fsf"}
+  ]
+}

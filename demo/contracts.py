@@ -1,4 +1,4 @@
-"""跨模块数据契约（A 维护）。B/C 只依赖这里，不直接拼 SQL。
+﻿"""跨模块数据契约（A 维护）。B/C 只依赖这里，不直接拼 SQL。
 
 设计约束（见 docs/13-abc-parallel-work-plan.md）：
 - facts 用稳定 envelope：schema_version / facts / field_sources / missing_fields
@@ -83,6 +83,31 @@ class Requirement:
         return Decimal(str(self.amount_usd))
 
 
+
+@dataclass(frozen=True)
+class CitationDraft:
+    """一条引用：结论要能回到原文那一段，而不只是回一个 URL。"""
+
+    kind: str                      # api_field | web_page | list_row | document | manual
+    source_uri: str
+    quote: str | None = None       # 原文片段
+    publisher: str | None = None
+    title: str | None = None
+    locator: dict[str, Any] = field(default_factory=dict)  # json_pointer / page / line / cell
+    language: str | None = None
+    retrieved_at: str | None = None
+    accessed_at: str | None = None
+    license: str | None = None
+    confidence: float | None = None
+    is_simulated: bool = False
+
+    def __post_init__(self) -> None:
+        if not self.kind or not self.source_uri:
+            raise ValueError("citation requires kind / source_uri")
+
+    def resolved_sha(self) -> str:
+        return sha256_hex({"uri": self.source_uri, "quote": self.quote, "locator": self.locator})
+
 @dataclass(frozen=True)
 class EvidenceDraft:
     """采集器返回的单条证据（B 产出）。落库前不接触数据库。"""
@@ -99,9 +124,14 @@ class EvidenceDraft:
     payload_sha256: str | None = None
     retrieved_at: str | None = None
     is_sensitive: bool = False
+    is_simulated: bool = False   # fixture 合成数据，禁止当作审计证据
     schema_version: str | None = None
     field_sources: dict[str, str] = field(default_factory=dict)
     missing_fields: list[str] = field(default_factory=list)
+    citations: list[CitationDraft] = field(default_factory=list)
+    license: str | None = None
+    valid_until: str | None = None
+    collector_version: str | None = None
 
     def __post_init__(self) -> None:
         if not self.kind or not self.subject or not self.tool:
@@ -144,6 +174,12 @@ class Assessment:
     dimension_scores: dict[str, float | None]
     total_score: float | None
     band: str
+    engine_version: str | None = None
+    weights_hash: str | None = None
+    thresholds_hash: str | None = None
+    feature_version: str | None = None
+    code_commit: str | None = None
+    data_mode: str = 'fixture'
     hard_stops: list[dict[str, Any]] = field(default_factory=list)
     missing_evidence: list[str] = field(default_factory=list)
     evidence_ids: list[str] = field(default_factory=list)

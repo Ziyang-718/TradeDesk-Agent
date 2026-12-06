@@ -1,4 +1,4 @@
-﻿"""示例 agent（A 提供的最小闭环，B/C 用真实实现替换同名 handler）。
+"""示例 agent（A 提供的最小闭环，B/C 用真实实现替换同名 handler）。
 
 这三个 handler 只依赖契约与 fixtures，不联网：
 - IntakeAgent: case fixture -> inquiry + party + requirement
@@ -15,12 +15,14 @@ from typing import Any
 
 try:  # pragma: no cover
     from ..bus import Bus, Task
-    from ..contracts import Assessment, DecisionDraft, EvidenceDraft, Requirement
+    from ..contracts import (Assessment, CitationDraft, DecisionDraft, EvidenceDraft,
+                             Requirement, sha256_hex)
     from ..sqlite_store import Store
     from .base import Agent
 except ImportError:  # pragma: no cover
     from bus import Bus, Task  # type: ignore
-    from contracts import Assessment, DecisionDraft, EvidenceDraft, Requirement  # type: ignore
+    from contracts import (Assessment, CitationDraft, DecisionDraft, EvidenceDraft,  # type: ignore
+                          Requirement, sha256_hex)
     from sqlite_store import Store  # type: ignore
     from agents.base import Agent  # type: ignore
 
@@ -160,7 +162,94 @@ class DueDiligenceAgent(Agent):
     async def handle(self, task: Task, bus: Bus) -> dict[str, Any]:
         case_id = task.payload["case_id"]
         party_id = task.payload["party_id"]
-        drafts = [EvidenceDraft(**item) for item in task.payload.get("mock_evidence") or []]
+        requirement = Requirement.from_dict(task.payload.get("requirement") or {})
+        drafts: list[EvidenceDraft] = []
+        for item in task.payload.get("mock_evidence") or []:
+            item = dict(item)
+            item["is_simulated"] = True  # fixture：不是真实抓取，禁止当作审计证据
+            original_source = str(item.get("source") or "unknown")
+            if not original_source.startswith("fixture://"):
+                item["source"] = f"fixture://{original_source}"
+            item.setdefault("citations", [CitationDraft(
+                kind="list_row" if item.get("kind") == "sanctions_screen" else "api_field",
+                source_uri=original_source,
+                quote=item.get("summary") or "",
+                title=item.get("kind"),
+                locator={"fixture": True, "subject": item.get("subject")},
+                retrieved_at="2026-12-06T00:00:00Z",
+                is_simulated=True,
+                confidence=item.get("confidence"),
+            )])
+            drafts.append(EvidenceDraft(**item))
+
+        # 采集器 → DB → 证据：有库内数据时优先用库，缺数据才回落到 fixture
+        trade = bus.store.trade_flow_summary(requirement.buyer_country, requirement.hs_code)
+        if trade:
+            drafts = [d for d in drafts if d.kind != "trade_flow"]
+            drafts.append(EvidenceDraft(
+                kind="trade_flow",
+                subject=f"{requirement.buyer_country}:{requirement.hs_code}",
+                source=f"sqlite://trade_flow?source={trade['source']}",
+                tool="trade-flow-db",
+                summary=(f"{trade['source']}：{requirement.buyer_country} 近 {trade['periods']} 期"
+                         f"{trade['currency']} {trade['flow_3y']:,.0f}，趋势 {trade['trend']}"),
+                confidence=0.9,
+                facts={key: trade[key] for key in
+                       ("flow_3y", "trend", "hs_matches_product", "periods", "currency")},
+                field_sources={"flow_3y": f"trade_flow.{trade['source']}"},
+                license="UN Comtrade public" if trade["source"] == "comtrade" else "Eurostat",
+                citations=[CitationDraft(
+                    kind="list_row",
+                    source_uri=f"sqlite://trade_flow?source={trade['source']}",
+                    quote=(f"{trade['latest_period']} {trade['currency']} {trade['latest_value']:,.0f}"
+                           f"（近 {trade['periods']} 期合计 {trade['flow_3y']:,.0f}）"),
+                    title=f"trade_flow {trade['source']}",
+                    locator={"table": "trade_flow", "partner": requirement.buyer_country,
+                             "hs": requirement.hs_code, "source": trade["source"]},
+                    license="UN Comtrade public" if trade["source"] == "comtrade" else "Eurostat",
+                )],
+            ))
+
+        if requirement.buyer_name:
+            scored = bus.store.sanctions_candidates_scored(requirement.buyer_name)
+            match = dict(scored[0]) if scored else None
+            if match:
+                match["matched_name"] = match.get("name")
+            if match and match["match_score"] >= 0.8:
+                drafts = [d for d in drafts if d.kind != "sanctions_screen"]
+                drafts.append(EvidenceDraft(
+                    kind="sanctions_screen",
+                    subject=requirement.buyer_name,
+                    source=f"sqlite://sanctions_entity?list={match['list_id']}",
+                    tool="sanctions-db",
+                    summary=f"命中 {match['list_id']} 名单：{match['matched_name']}"
+                            f"（匹配分 {match['match_score']}）",
+                    confidence=min(0.99, match["match_score"]),
+                    facts={"match_score": match["match_score"], "matched_list": match["list_id"],
+                           "matched_name": match["matched_name"], "matched_entity_id": match["entity_id"]},
+                    license="OFAC public domain",
+                    citations=[CitationDraft(
+                        kind="list_row",
+                        source_uri=f"sqlite://sanctions_entity?list={match['list_id']}&id={match['entity_id']}",
+                        quote=str(match["name"]),
+                        publisher=match["list_id"],
+                        title=f"{match['list_id']} 名单条目",
+                        locator={"table": "sanctions_entity", "list_id": match["list_id"],
+                                 "entity_id": match["entity_id"]},
+                        license="OFAC public domain",
+                        confidence=match["match_score"],
+                    )],
+                ))
+            bus.store.record_match_candidates(
+                bus.run_id, query=requirement.buyer_name, party_id=party_id,
+                candidates=[{"name": c["name"], "list_id": c["list_id"],
+                             "entity_id": c["entity_id"], "score": c["match_score"]}
+                            for c in scored[:5]],
+                algorithm="fts5+difflib", algorithm_version="1", threshold=0.8,
+                chosen=match if (match and match["match_score"] >= 0.8) else None,
+                decision="auto_hit" if (match and match["match_score"] >= 0.8) else "no_hit",
+            )
+
         if not drafts:
             drafts = [EvidenceDraft(
                 kind="website_content", subject=case_id, source="placeholder://no-collector",
@@ -192,7 +281,16 @@ class DecisionAgent(Agent):
     def __init__(self, rules_path: Path = RULES_PATH) -> None:
         import yaml  # 延迟导入，保持 store 无依赖
 
-        self.rules = yaml.safe_load(rules_path.read_text(encoding="utf-8"))
+        self.rules_path = Path(rules_path)
+        self.rules_text = self.rules_path.read_text(encoding="utf-8")
+        self.rules = yaml.safe_load(self.rules_text)
+        self.rules_hash = sha256_hex(self.rules_text)
+        try:  # 引擎实现版本 = rules_eval.py 的内容哈希
+            from .. import rules_eval
+            self.engine_hash = sha256_hex(Path(rules_eval.__file__).read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            self.engine_hash = "unknown"
+        self.engine_version = self.engine_hash[:12]
 
     async def handle(self, task: Task, bus: Bus) -> dict[str, Any]:
         try:  # 包内相对导入优先，脚本模式下退回顶层导入
@@ -210,9 +308,30 @@ class DecisionAgent(Agent):
         rows = bus.store.load_snapshot(snapshot_id)
         context = build_context(bus.store, requirement, rows)
         result = rules_eval.evaluate(self.rules, context)
+        data_mode = str(bus.store.run_meta(bus.run_id).get("data_mode") or "fixture")
+
+        # 组件版本登记：规则、引擎、agent 各一行；内容变化会产生新版本
+        bus.store.register_component(
+            kind="rules", name="risk_rules", version=str(self.rules["version"]),
+            content_hash=self.rules_hash, notes="risk_rules.v0.1.yaml",
+        )
+        bus.store.register_component(
+            kind="engine", name="rules_eval", version=self.engine_version,
+            content_hash=self.engine_hash, notes="demo/rules_eval.py",
+        )
+        bus.store.register_component(
+            kind="agent", name=self.name, version=self.version,
+            content_hash=sha256_hex({"agent": self.name, "version": self.version}),
+            notes="reference decision agent",
+        )
 
         assessment = Assessment(
             rules_version=self.rules["version"],
+            engine_version=self.engine_version,
+            weights_hash=sha256_hex(self.rules.get("weights") or {}),
+            thresholds_hash=sha256_hex(self.rules.get("thresholds") or {}),
+            feature_version="ctx-v1",
+            data_mode=data_mode,
             dimension_scores=result["dimension_scores"],
             total_score=result["risk_score"],
             band=result["risk_band"],
@@ -238,6 +357,8 @@ class DecisionAgent(Agent):
             snapshot_id=snapshot_id,
             decision=decision,
             assessment=assessment,
+            data_mode=data_mode,
+            change_reason=f"rules={self.rules['version']} engine={self.engine_version} snapshot={snapshot_id[:12]}",
         )
         bus.store.set_inquiry_status(bus.run_id, task.payload["case_id"], "decided")
         bus.log("verdict.emitted", detail={

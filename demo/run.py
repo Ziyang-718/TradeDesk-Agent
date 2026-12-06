@@ -78,6 +78,22 @@ def _rebuild_datasets(store) -> None:
                         fetch_data.load_opensanctions(store.db, os_file), os_file.stat().st_size)
     fetch_data.rebuild_fts(store.db)
 
+    # 采集器参考数据：把 data_scraping 的 JSON 输出一起恢复
+    try:
+        from . import ingest as ingest_mod  # type: ignore
+    except ImportError:  # pragma: no cover
+        import ingest as ingest_mod  # type: ignore
+    parsed = 0
+    if ingest_mod.DEFAULT_DIR.exists():
+        for path in sorted(ingest_mod.DEFAULT_DIR.glob("*.json")):
+            try:
+                ingest_mod.ingest_file(store, path)
+                parsed += 1
+            except Exception as error:  # noqa: BLE001
+                print(f"skip scrape {path.name}: {error}", file=sys.stderr)
+    if parsed:
+        print(f"restored {parsed} scrape output file(s)", file=sys.stderr)
+
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
