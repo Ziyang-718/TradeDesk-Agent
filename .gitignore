@@ -8,8 +8,9 @@ venv/
 !.env.example
 
 # Demo 运行产物（暂时入库）
-#demo/demo.db
-#demo/demo.db-*
+demo/*.db
+demo/*.db-wal
+demo/*.db-shm
 #demo/raw/
 #demo/cache/
 #demo/reports/
@@ -21,7 +22,6 @@ data_scraping/data/
 # 数据/模型（暂时入库）
 #/data/
 #*.sqlite
-#*.db
 
 # 本地渲染工具链（mermaid + Chrome）
 .tools/
