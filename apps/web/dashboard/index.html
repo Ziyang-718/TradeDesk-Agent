@@ -3,6 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script>
+    if (location.protocol === 'file:') location.replace('http://127.0.0.1:8000/#worklist');
+  </script>
   <title>TradeDesk · 外贸风险工作台</title>
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./sources.css">
@@ -11,9 +14,6 @@
   <script defer src="./worklist-sample.js"></script>
   <script defer src="./evidence-card.js"></script>
   <script defer src="./worklist.js"></script>
-  <script defer src="./sources.js"></script>
-  <script defer src="./media.js"></script>
-  <script defer src="./dashboard.js"></script>
   <script defer src="./sandbox-home.js"></script>
 </head>
 <body>
@@ -23,7 +23,6 @@
     <nav aria-label="工作台导航">
       <a href="#overview">总览</a>
       <a href="#worklist">询盘检索</a>
-      <a href="#walkthrough">案例解析</a>
       <a href="./sandbox.html">Sandbox</a>
     </nav>
   </aside>
@@ -36,63 +35,6 @@
       <button id="sandbox-remove-latest" type="button" hidden>移除最新报告</button>
     </section>
     <section id="worklist" aria-label="询盘检索与跟进"></section>
-    <details id="walkthrough">
-      <summary>案例解析 <small>四个固定示例 · 规则、来源与沟通证据</small></summary>
-    <header class="topbar">
-      <div class="crumb">TRADEDESK <b>/</b> 工作台 <span class="demo-tag" id="data-mode">空白模式</span></div>
-      <button class="mode-toggle" type="button" data-mode-toggle aria-pressed="false">演示数据</button>
-    </header>
-
-    <section class="metrics" aria-label="概览指标">
-      <article class="metric">
-        <div class="metric-label">待人工复核</div>
-        <div class="metric-value"><span id="review-count">0</span><span class="metric-unit"> 件</span></div>
-      </article>
-      <article class="metric">
-        <div class="metric-label">命中硬停</div>
-        <div class="metric-value"><span id="stop-count">0</span><span class="metric-unit"> 件</span></div>
-      </article>
-      <article class="metric">
-        <div class="metric-label">必填证据完整</div>
-        <div class="metric-value"><span id="complete-count">0</span><span class="metric-unit" id="complete-total"> / 0</span></div>
-      </article>
-      <article class="metric accent-card">
-        <div class="metric-label">风控策略</div>
-        <div class="metric-value">v0.1</div>
-      </article>
-    </section>
-
-    <section class="case-section" id="cases" aria-labelledby="queue-title">
-      <div class="section-head">
-        <h2 id="queue-title">询盘队列</h2>
-        <div class="filters" role="group" aria-label="筛选询盘">
-          <button type="button" class="selected" data-filter="all" aria-pressed="true">全部 <b>0</b></button>
-          <button type="button" data-filter="attention" aria-pressed="false">需关注 <b>0</b></button>
-          <button type="button" data-filter="complete" aria-pressed="false">可推进 <b>0</b></button>
-        </div>
-      </div>
-      <div class="case-table">
-        <div class="table-head" id="queue-columns" aria-hidden="true" hidden>
-          <span>询盘 / 买家</span><span>金额 / 付款</span><span>风险信号</span><span>建议结论</span><span>分数</span><span></span>
-        </div>
-        <div id="queue-rows"></div>
-      </div>
-      <div class="queue-empty" id="queue-empty">
-        <strong id="empty-title">暂无询盘</strong>
-        <p id="empty-description">开启演示数据可查看四种判定示例。</p>
-        <button class="mode-toggle" type="button" id="empty-sample" data-mode-toggle>加载演示数据</button>
-      </div>
-      <div class="table-note" id="queue-note" hidden>分数用于风险排序，硬停与结论底线决定建议结论。</div>
-    </section>
-
-    <section class="panel case-detail" id="signals" aria-labelledby="detail-title">
-      <div class="panel-head"><h2 id="detail-title">风险详情</h2></div>
-      <div id="case-detail"><p>选中询盘后查看判定依据。</p></div>
-    </section>
-
-    <div id="sources" class="workspace-section"></div>
-    <div id="media" class="workspace-section"></div>
-    </details>
     <footer><span>TRADEDESK AGENT</span><span>本地工作台</span></footer>
   </main>
   <p class="desk-status" id="desk-status" role="status"></p>

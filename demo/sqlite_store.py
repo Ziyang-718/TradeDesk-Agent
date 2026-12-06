@@ -6,20 +6,36 @@
 """
 from __future__ import annotations
 
-from .contracts import canonical_json, now_iso, sha256_hex
-from .store import (
-    DEFAULT_DB,
-    MIGRATIONS,
-    ROOT,
-    SCHEMA,
-    SCHEMA_VERSION,
-    Store,
-    connect,
-    initialize,
-    insert_message,
-    new_id,
-    transaction,
-)
+if __package__:
+    from .contracts import canonical_json, now_iso, sha256_hex
+    from .store import (
+        DEFAULT_DB,
+        MIGRATIONS,
+        ROOT,
+        SCHEMA,
+        SCHEMA_VERSION,
+        Store,
+        connect,
+        initialize,
+        insert_message,
+        new_id,
+        transaction,
+    )
+else:  # Support `python demo/dashboard_server.py` as well as `python -m demo.dashboard_server`.
+    from contracts import canonical_json, now_iso, sha256_hex
+    from store import (
+        DEFAULT_DB,
+        MIGRATIONS,
+        ROOT,
+        SCHEMA,
+        SCHEMA_VERSION,
+        Store,
+        connect,
+        initialize,
+        insert_message,
+        new_id,
+        transaction,
+    )
 
 __all__ = [
     "Store", "DEFAULT_DB", "SCHEMA", "SCHEMA_VERSION", "MIGRATIONS", "ROOT",

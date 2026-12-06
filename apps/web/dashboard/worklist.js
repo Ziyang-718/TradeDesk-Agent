@@ -90,7 +90,7 @@
   const selectAll = role('select-all');
   const buttons = [...root.querySelectorAll('[data-mark]')];
   const mode = field('mode');
-  mode.querySelector('[value="sqlite"]').disabled = !isServed;
+  if (isServed) mode.value = 'sqlite';
 
   const chosen = new Set();
   const storageCache = new Map();
@@ -595,13 +595,25 @@
     const citations = citationsFor(item);
     const [task, reason, action] = taskFor(item);
     const lead = elem('div', undefined, 'worklist-detail-lead');
-    lead.append(verdictPill(item), elem('strong', task), elem('p', `${valueText(item.buyer)} · ${valueText(item.country)}`));
-    if (mode.value === 'sqlite') {
-      lead.append(elem('p', `决策数据 · ${dataModes.get(item.dataMode) || '来源未标记'}`, 'worklist-secondary'));
+    const heading = elem('div', undefined, 'inquiry-heading');
+    heading.append(elem('strong', valueText(item.buyer)), elem('span', valueText(item.country)));
+    const decision = elem('div', undefined, 'inquiry-decision');
+    decision.append(verdictPill(item), elem('strong', task));
+    const figures = elem('dl', undefined, 'inquiry-figures');
+    for (const [label, value] of [
+      ['询盘金额', Number.isFinite(item.amount) ? currency.format(item.amount) : '未记录'],
+      ['付款条款', valueText(item.payment)], ['风险分数', valueText(item.score)],
+      ['缺失证据', item.verdict ? asList(item.missing).length + ' 项' : '待判定'],
+    ]) {
+      const cell = elem('div');
+      cell.append(elem('dt', label), elem('dd', value));
+      figures.append(cell);
     }
+    lead.append(heading, decision, figures);
+    const simulated = mode.value === 'sample' || item.dataMode === 'fixture';
+    lead.append(elem('p', simulated ? '样例数据，不可作为核验或对外结论' : dataModes.get(item.dataMode) || '数据来源未标记', 'worklist-secondary'));
     lead.append(elem('p', `负责人 ${item.owner || '未分配'} · 截止 ${item.dueAt || '未设置'} · 复核 ${reviewLabel(item.reviewStatus)}`, 'worklist-secondary'));
-    lead.append(elem('p', `风险分数 ${valueText(item.score)}`, 'worklist-secondary'));
-    const reasons = detailList('关键原因', asList(item.hardStops).length ? item.hardStops : [reason], '暂无记录。', citations);
+    const reasons = detailList('规则与判定依据', asList(item.hardStops).length ? item.hardStops : [reason], '暂无记录。', citations);
     const missing = detailList('缺失证据', asList(item.missing), '当前判定没有列出缺失证据。', citations);
     const next = detailList('下一步', [action, ...asList(item.conditions)], '', citations);
     const refs = elem('p', undefined, 'worklist-citation-refs');
@@ -631,7 +643,9 @@
     if (!acknowledge(item, current)) history.append(elem('p', '浏览器无法保存查看记录，当前页面内仍可对照。'));
     content.replaceChildren(lead);
     if (changes.length) content.append(history);
-    content.append(reasons, missing, next);
+    const analysis = elem('section', undefined, 'inquiry-analysis');
+    analysis.append(elem('h4', '案例解析'), reasons, missing, next);
+    content.append(analysis);
     if (!changes.length) content.append(history);
     if (citations.length) content.append(refs);
     content.append(evidenceSection(citations, item));
@@ -745,6 +759,10 @@
     field('to').setCustomValidity(from && to && from > to ? '结束日期须等于或晚于起始日期。' : '');
     if (source === 'empty') {
       status.textContent = isServed ? '选择合成样例或本地 SQLite 后可查看询盘。' : '选择合成样例后可查看询盘。本地 SQLite 需通过工作台服务访问。';
+      return;
+    }
+    if (source === 'sqlite' && !isServed) {
+      status.innerHTML = '本地 SQLite 需要通过工作台服务访问。请先启动 <code>python demo/dashboard_server.py --db demo/tradedesk.db</code>，再打开 <a href="http://127.0.0.1:8000/">http://127.0.0.1:8000/</a>。';
       return;
     }
     if (!field('to').validity.valid) {

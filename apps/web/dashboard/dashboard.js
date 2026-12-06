@@ -67,26 +67,61 @@
   });
 
   const byId = (id) => document.getElementById(id);
+  const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
   const modeToggle = document.querySelector('.topbar .mode-toggle');
   const filters = [...document.querySelectorAll('#cases [data-filter]')];
   const queue = byId('queue-rows');
   const detail = byId('case-detail');
   let sample = false;
+  let databaseCases = [];
+  let databaseTotal = 0;
+  let databasePage = 1;
+  let databaseQuery = '';
+  let databaseLoading = false;
+  const browser = document.createElement('div');
+  browser.className = 'case-browser-controls';
+  browser.innerHTML = '<label>搜索案例 <input type="search" maxlength="200" placeholder="询盘编号、买家或国家"></label><button type="button" data-prev>上一页</button><span data-page></span><button type="button" data-next>下一页</button><button type="button" data-reload>刷新</button>';
+  byId('cases').insertBefore(browser, queue);
+  const entries = (value) => Array.isArray(value) ? value : [];
+  const textOf = (value) => typeof value === 'string' ? value : (value?.message || value?.description || value?.title || JSON.stringify(value));
+  const fromDatabase = (item) => {
+    const stops = entries(item.hardStops);
+    const missing = entries(item.missing);
+    const signals = [...stops.map((value) => ['bad', textOf(value)]), ...missing.map((value) => ['warn', textOf(value)])].slice(0, 3);
+    return { ...item, id: String(item.caseId || item.id), verdict: item.verdict === 'proceed_with_conditions' ? 'conditions' : item.verdict === 'manual_review' ? 'review' : item.verdict,
+      score: Number(item.score) || 0, hardStops: stops.map((value) => Array.isArray(value) ? value : [value.rule_id || value.code || '规则', value.title || value.name || '风险信号', textOf(value)]),
+      floors: [], missing: missing.map((value) => Array.isArray(value) ? value : [value.evidence_type || value.type || '证据', textOf(value)]),
+      conditions: entries(item.conditions).map(textOf), product: item.product || '—', signals: signals.length ? signals : [['good', '已有数据库结论']], summary: item.reviewStatus || '数据库查询结果' };
+  };
+  async function loadDatabaseCases() {
+    if (!/^https?:$/.test(location.protocol)) return;
+    databaseLoading = true; renderQueue();
+    try {
+      const params = new URLSearchParams({ page: String(databasePage), page_size: '100', q: databaseQuery, filter });
+      const response = await fetch(`/api/inquiries?${params}`);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const result = await response.json();
+      if (!Array.isArray(result.items) || !Number.isSafeInteger(result.total)) throw new Error('Invalid response');
+      databaseCases = result.items.map(fromDatabase); databaseTotal = result.total; databasePage = result.page || databasePage;
+    } catch { databaseCases = []; databaseTotal = 0; }
+    databaseLoading = false; renderQueue();
+  }
   let filter = 'all';
   let selectedId = null;
 
   function verdictPill(item) {
-    return `<span class="verdict ${item.verdict}">${verdicts[item.verdict]}</span>`;
+    const verdict = ['proceed', 'conditions', 'review', 'decline'].includes(item.verdict) ? item.verdict : '';
+    return `<span class="verdict ${verdict}">${verdicts[item.verdict] || '待判定'}</span>`;
   }
 
   function renderRow(item) {
     const selected = item.id === selectedId;
-    return `<button type="button" class="case-row${selected ? ' selected-row' : ''}" data-case="${item.id}"
+    return `<button type="button" class="case-row${selected ? ' selected-row' : ''}" data-case="${escapeHtml(item.id)}"
       aria-pressed="${selected}" aria-controls="signals">
-      <span class="buyer"><span class="case-id">${item.id}</span><strong>${item.buyer}</strong><small>${item.country} · ${item.product}</small></span>
-      <span class="amount"><strong>${currency.format(item.amount)}</strong><small>${item.payment}</small></span>
-      <span class="signals">${item.signals.map(([type, label]) => `<span class="signal ${type}">${label}</span>`).join('')}</span>
-      <span>${verdictPill(item)}</span><span class="score">${item.score.toFixed(1)}</span><span class="arrow" aria-hidden="true">↗</span>
+      <span class="buyer"><span class="case-id">${escapeHtml(item.id)}</span><strong>${escapeHtml(item.buyer)}</strong><small>${escapeHtml(item.country)} · ${escapeHtml(item.product)}</small></span>
+      <span class="amount"><strong>${currency.format(Number(item.amount) || 0)}</strong><small>${escapeHtml(item.payment)}</small></span>
+      <span class="signals">${item.signals.map(([type, label]) => `<span class="signal ${['good', 'warn', 'bad'].includes(type) ? type : 'warn'}">${escapeHtml(label)}</span>`).join('')}</span>
+      <span>${verdictPill(item)}</span><span class="score">${(Number(item.score) || 0).toFixed(1)}</span><span class="arrow" aria-hidden="true">↗</span>
     </button>`;
   }
 
@@ -98,20 +133,20 @@
 
     const rules = [...item.hardStops, ...item.floors];
     const ruleList = rules.length
-      ? `<ul class="rules-list">${rules.map(([id, title, evidence]) => `<li><strong><code>${id}</code> ${title}</strong><p>${evidence}</p></li>`).join('')}</ul>`
+      ? `<ul class="rules-list">${rules.map(([id, title, evidence]) => `<li><strong><code>${escapeHtml(id)}</code> ${escapeHtml(title)}</strong><p>${escapeHtml(evidence)}</p></li>`).join('')}</ul>`
       : '<p>未命中硬停规则或结论底线。</p>';
     const missingList = item.missing.length
-      ? `<ul class="evidence-list">${item.missing.map(([id, label]) => `<li>${label} <code>${id}</code></li>`).join('')}</ul>`
+      ? `<ul class="evidence-list">${item.missing.map(([id, label]) => `<li>${escapeHtml(label)} <code>${escapeHtml(id)}</code></li>`).join('')}</ul>`
       : '<p>样例结果没有缺失的必填证据。</p>';
     const conditions = item.conditions
-      ? `<h4>保护条款</h4><ul class="evidence-list">${item.conditions.map((text) => `<li>${text}</li>`).join('')}</ul>`
+      ? `<h4>保护条款</h4><ul class="evidence-list">${item.conditions.map((text) => `<li>${escapeHtml(text)}</li>`).join('')}</ul>`
       : '';
 
     detail.innerHTML = `
       <div class="detail-summary">
-        <h3>${item.id} · ${item.buyer}</h3>
+        <h3>${escapeHtml(item.id)} · ${escapeHtml(item.buyer)}</h3>
         ${verdictPill(item)}
-        <p>${item.summary} 风险分数 ${item.score.toFixed(1)}。</p>
+        <p>${escapeHtml(item.summary)} 风险分数 ${(Number(item.score) || 0).toFixed(1)}。</p>
       </div>
       <div class="detail-grid">
         <div><h4>规则与证据</h4>${ruleList}</div>
@@ -127,13 +162,13 @@
   }
 
   function renderQueue() {
-    const activeCases = sample ? cases : [];
+    const activeCases = sample ? cases : databaseCases;
     const visible = activeCases.filter(matchesFilter[filter]);
     if (!visible.some((item) => item.id === selectedId)) {
       selectedId = visible[0]?.id ?? null;
     }
 
-    byId('data-mode').textContent = sample ? '演示模式' : '空白模式';
+    byId('data-mode').textContent = sample ? '演示模式' : (databaseLoading ? '数据库加载中' : '本地 SQLite');
     modeToggle.setAttribute('aria-pressed', sample);
     byId('review-count').textContent = activeCases.filter((item) => item.verdict === 'review').length;
     byId('stop-count').textContent = activeCases.filter((item) => item.hardStops.length > 0).length;
@@ -151,9 +186,16 @@
     byId('queue-columns').hidden = empty;
     byId('queue-note').hidden = empty;
     byId('queue-empty').hidden = !empty;
-    byId('empty-title').textContent = sample ? '没有符合筛选条件的询盘' : '暂无询盘';
-    byId('empty-description').textContent = sample ? '切换筛选可查看其他询盘。' : '开启演示数据可查看四种判定示例。';
+    byId('empty-title').textContent = sample ? '没有符合筛选条件的询盘' : (databaseLoading ? '正在读取数据库' : '暂无匹配结果');
+    byId('empty-description').textContent = sample ? '切换筛选可查看其他询盘。' : '可调整搜索词或筛选条件，或刷新查询。';
     byId('empty-sample').hidden = sample;
+    browser.hidden = sample;
+    browser.querySelector('input').value = databaseQuery;
+    const pageCount = Math.max(1, Math.ceil(databaseTotal / 100));
+    browser.querySelector('[data-page]').textContent = `第 ${databasePage} / ${pageCount} 页 · 共 ${databaseTotal} 条`;
+    browser.querySelector('[data-prev]').disabled = databasePage <= 1 || databaseLoading;
+    browser.querySelector('[data-next]').disabled = databasePage >= pageCount || databaseLoading;
+    browser.querySelector('[data-reload]').disabled = databaseLoading;
     const item = visible.find((entry) => entry.id === selectedId);
     publish(item, `${sample ? '演示模式' : '空白模式'}，显示 ${visible.length} 件询盘${item ? `，已选 ${item.id}` : ''}。`);
   }
@@ -164,13 +206,15 @@
       filter = 'all';
       selectedId = null;
       renderQueue();
+      if (!sample) loadDatabaseCases();
       if (button !== modeToggle) modeToggle.focus();
     });
   }
   for (const button of filters) {
     button.addEventListener('click', () => {
       filter = button.dataset.filter;
-      renderQueue();
+      databasePage = 1;
+      if (!sample) loadDatabaseCases(); else renderQueue();
     });
   }
   queue.addEventListener('click', (event) => {
@@ -182,9 +226,23 @@
       row.setAttribute('aria-pressed', selected);
       row.classList.toggle('selected-row', selected);
     }
-    const item = cases.find((entry) => entry.id === selectedId);
+    const item = (sample ? cases : databaseCases).find((entry) => entry.id === selectedId);
     publish(item, `已选 ${item.id}，${verdicts[item.verdict]}。`);
   });
 
+  browser.addEventListener('input', (event) => {
+    if (!event.target.matches('input')) return;
+    databaseQuery = event.target.value.trim(); databasePage = 1;
+    clearTimeout(browser._timer); browser._timer = setTimeout(loadDatabaseCases, 250);
+  });
+  browser.addEventListener('click', (event) => {
+    if (event.target.matches('[data-prev]') && databasePage > 1) databasePage--;
+    else if (event.target.matches('[data-next]') && databasePage < Math.ceil(databaseTotal / 100)) databasePage++;
+    else if (event.target.matches('[data-reload]')) { loadDatabaseCases(); return; }
+    else return;
+    loadDatabaseCases();
+  });
+
   renderQueue();
+  loadDatabaseCases();
 })();
