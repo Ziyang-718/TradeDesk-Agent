@@ -11,6 +11,7 @@ venv/
 demo/*.db
 demo/*.db-wal
 demo/*.db-shm
+demo/**/*.db
 demo/raw/
 demo/cache/
 demo/reports/

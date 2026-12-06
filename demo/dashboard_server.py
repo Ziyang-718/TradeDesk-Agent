@@ -21,9 +21,11 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 if __package__:
+    from . import sandbox_pages
     from .dashboard_evidence import structured_citation
     from .sqlite_store import DEFAULT_DB, ROOT
 else:
+    import sandbox_pages
     from dashboard_evidence import structured_citation
     from sqlite_store import DEFAULT_DB, ROOT
 
@@ -42,6 +44,9 @@ ASSETS = {
     "/worklist.css": "worklist.css",
     "/worklist-sample.js": "worklist-sample.js",
     "/evidence-card.js": "evidence-card.js",
+    "/sandbox.html": "sandbox.html",
+    "/sandbox.js": "sandbox.js",
+    "/sandbox.css": "sandbox.css",
 }
 SORTS = {
     "newest": "i.received_at DESC, i.id DESC",
@@ -360,6 +365,131 @@ def export_xlsx(items: list[dict]) -> bytes:
     return output.getvalue()
 
 
+
+ID_PATTERN = re.compile(r"^[A-Za-z0-9_]{3,80}$")
+
+
+def _safe_id(value: str, prefix: str) -> str:
+    if not ID_PATTERN.match(value or "") or not value.startswith(prefix):
+        raise ValueError(f"invalid id: expected {prefix}...")
+    return value
+
+
+def _readonly(db_path: Path) -> sqlite3.Connection:
+    uri = db_path.resolve().as_uri() + "?mode=ro"
+    conn = sqlite3.connect(uri, uri=True, timeout=5)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def _as_json(value: str | None, default):
+    try:
+        parsed = json.loads(value or "")
+    except (TypeError, ValueError):
+        return default
+    return parsed
+
+
+def query_insights(db_path: Path, query: str) -> dict:
+    """列出洞察。支持 status/kind/severity/q/limit。"""
+    if len(query) > 2048:
+        raise ValueError("Query string is too long")
+    values = parse_qs(query, keep_blank_values=True, max_num_fields=8)
+    allowed = {"status", "kind", "severity", "q", "limit"}
+    params = {"status": "published", "kind": "", "severity": "", "q": "", "limit": "20"}
+    for key, supplied in values.items():
+        if key not in allowed or len(supplied) != 1:
+            raise ValueError("Invalid or repeated query parameter")
+        params[key] = supplied[0]
+    if params["status"] not in {"all", "draft", "published"}:
+        raise ValueError("status must be all|draft|published")
+    if params["severity"] and params["severity"] not in {"info", "low", "medium", "high"}:
+        raise ValueError("invalid severity")
+    limit = parse_int(params["limit"], "limit", 100)
+    search = params["q"].strip()
+    if len(search) > 100:
+        raise ValueError("q must be at most 100 characters")
+
+    predicates, bind = [], {}
+    if params["status"] != "all":
+        predicates.append("status = :status")
+        bind["status"] = params["status"]
+    if params["kind"]:
+        predicates.append("kind = :kind")
+        bind["kind"] = params["kind"]
+    if params["severity"]:
+        predicates.append("severity = :severity")
+        bind["severity"] = params["severity"]
+    if search:
+        predicates.append("instr(lower(title || ' ' || summary), lower(:q)) > 0")
+        bind["q"] = search
+    where = "WHERE " + " AND ".join(predicates) if predicates else ""
+
+    with closing(_readonly(db_path)) as conn:
+        total = conn.execute(f"SELECT COUNT(*) FROM insight {where}", bind).fetchone()[0]
+        rows = conn.execute(
+            f"""SELECT id, kind, title, summary, severity, confidence, status, version,
+                       playbook_version, created_at, published_at,
+                       json_array_length(evidence_ids_json) AS evidence_count,
+                       json_array_length(citation_ids_json) AS citation_count,
+                       metrics_json
+                  FROM insight {where}
+                 ORDER BY created_at DESC, id DESC
+                 LIMIT :limit""",
+            dict(bind, limit=limit),
+        ).fetchall()
+    items = []
+    for row in rows:
+        item = dict(row)
+        item["metrics"] = _as_json(item.pop("metrics_json"), {})
+        items.append(item)
+    return {"items": items, "total": total, "limit": limit}
+
+
+def query_insight_detail(db_path: Path, insight_id: str) -> dict:
+    """洞察详情：正文 + 证据 + 引用。"""
+    insight_id = _safe_id(insight_id, "ins_")
+    with closing(_readonly(db_path)) as conn:
+        row = conn.execute("SELECT * FROM insight WHERE id = ?", (insight_id,)).fetchone()
+        if not row:
+            raise KeyError(insight_id)
+        insight = dict(row)
+        evidence_ids = _as_json(insight.pop("evidence_ids_json"), [])
+        citation_ids = _as_json(insight.pop("citation_ids_json"), [])
+        insight["metrics"] = _as_json(insight.pop("metrics_json"), {})
+        citations = []
+        if citation_ids:
+            placeholders = ",".join("?" * len(citation_ids))
+            citations = [dict(r) for r in conn.execute(
+                f"SELECT * FROM citation WHERE id IN ({placeholders})", citation_ids)]
+        evidence = []
+        if evidence_ids:
+            placeholders = ",".join("?" * len(evidence_ids))
+            rows = conn.execute(
+                f"""SELECT id, kind, subject, source, tool, tool_version, collector_version,
+                           summary, confidence, retrieved_at, valid_until, license,
+                           is_simulated, summary
+                      FROM evidence WHERE id IN ({placeholders})""",
+                evidence_ids,
+            ).fetchall()
+            evidence = [dict(r) for r in rows]
+    return {"insight": insight, "evidence": evidence, "citations": citations}
+
+
+def query_evidence(db_path: Path, evidence_id: str) -> dict:
+    """证据详情：facts envelope + 引用（原文片段）。"""
+    evidence_id = _safe_id(evidence_id, "ev_")
+    with closing(_readonly(db_path)) as conn:
+        row = conn.execute("SELECT * FROM evidence WHERE id = ?", (evidence_id,)).fetchone()
+        if not row:
+            raise KeyError(evidence_id)
+        evidence = dict(row)
+        evidence["envelope"] = _as_json(evidence.pop("facts_json"), {})
+        citations = [dict(r) for r in conn.execute(
+            "SELECT * FROM citation WHERE evidence_id = ? ORDER BY retrieved_at", (evidence_id,))]
+    return {"evidence": evidence, "citations": citations}
+
+
 class DashboardServer(ThreadingHTTPServer):
     def __init__(self, port: int, db_path: Path):
         self.db_path = db_path
@@ -367,12 +497,14 @@ class DashboardServer(ThreadingHTTPServer):
 
 
 class DashboardHandler(BaseHTTPRequestHandler):
-    def send_body(self, status: HTTPStatus, body: bytes, content_type: str) -> None:
+    def send_body(self, status: HTTPStatus, body: bytes, content_type: str, **headers: str) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        for name, value in headers.items():
+            self.send_header(name, value)
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
@@ -391,6 +523,74 @@ class DashboardHandler(BaseHTTPRequestHandler):
             url = urlsplit(self.path)
         except ValueError:
             self.send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid request URL"})
+            return
+        if url.path.startswith(("/api/", "/sandbox-content/")) and self.headers.get("Sec-Fetch-Site") in {"cross-site", "same-site"}:
+            self.send_json(HTTPStatus.FORBIDDEN, {"error": "请从本地看板访问"})
+            return
+        if url.path == "/api/sandbox/pages":
+            try:
+                self.send_json(HTTPStatus.OK, {"items": sandbox_pages.list_pages(self.server.db_path)})
+            except sqlite3.Error:
+                self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "Sandbox 存储暂不可用"})
+            return
+        sandbox_match = re.fullmatch(r"/sandbox-content/([0-9]{1,18})/(preview|export)", url.path)
+        if sandbox_match:
+            try:
+                page = sandbox_pages.read_page(self.server.db_path, int(sandbox_match[1]))
+            except sqlite3.Error:
+                self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "Sandbox 存储暂不可用"})
+                return
+            if page is None:
+                self.send_json(HTTPStatus.NOT_FOUND, {"error": "页面已删除或不存在"})
+            elif sandbox_match[2] == "export":
+                self.send_body(HTTPStatus.OK, sandbox_pages.export_page(page).encode("utf-8"),
+                               "text/html; charset=utf-8", **{
+                                   "Content-Disposition": f'attachment; filename="{page["slug"]}-v{page["revision"]}.html"'
+                               })
+            else:
+                self.send_body(HTTPStatus.OK, page["html"].encode("utf-8"), "text/html; charset=utf-8", **{
+                    "Content-Security-Policy": f"{sandbox_pages.PREVIEW_POLICY}; sandbox allow-scripts; frame-ancestors 'self'",
+                    "Referrer-Policy": "no-referrer",
+                })
+            return
+        if url.path.startswith("/api/insights/"):
+            insight_id = url.path.rsplit("/", 1)[-1]
+            try:
+                result = query_insight_detail(self.server.db_path, insight_id)
+            except ValueError as error:
+                self.send_json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
+            except KeyError:
+                self.send_json(HTTPStatus.NOT_FOUND, {"error": "insight not found"})
+            except (sqlite3.Error, OSError) as error:
+                self.log_error("Insight detail failed: %s", error)
+                self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "Insight database unavailable"})
+            else:
+                self.send_json(HTTPStatus.OK, result)
+            return
+        if url.path == "/api/insights":
+            try:
+                result = query_insights(self.server.db_path, url.query)
+            except ValueError as error:
+                self.send_json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
+            except (sqlite3.Error, OSError) as error:
+                self.log_error("Insight query failed: %s", error)
+                self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "Insight database unavailable"})
+            else:
+                self.send_json(HTTPStatus.OK, result)
+            return
+        if url.path.startswith("/api/evidence/"):
+            evidence_id = url.path.rsplit("/", 1)[-1]
+            try:
+                result = query_evidence(self.server.db_path, evidence_id)
+            except ValueError as error:
+                self.send_json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
+            except KeyError:
+                self.send_json(HTTPStatus.NOT_FOUND, {"error": "evidence not found"})
+            except (sqlite3.Error, OSError) as error:
+                self.log_error("Evidence detail failed: %s", error)
+                self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "Evidence database unavailable"})
+            else:
+                self.send_json(HTTPStatus.OK, result)
             return
         if url.path == "/api/inquiries":
             try:
@@ -439,6 +639,24 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
 
     do_HEAD = do_GET
+
+    def do_DELETE(self) -> None:
+        port = self.server.server_port
+        host = self.headers.get("Host")
+        if (host not in {f"127.0.0.1:{port}", f"localhost:{port}"}
+                or self.headers.get("Origin") != f"http://{host}"):
+            self.send_json(HTTPStatus.FORBIDDEN, {"error": "请从本地 Sandbox 工作区删除"})
+            return
+        match = re.fullmatch(r"/api/sandbox/pages/([0-9]{1,18})", self.path)
+        if not match:
+            self.send_json(HTTPStatus.NOT_FOUND, {"error": "页面不存在"})
+            return
+        try:
+            removed = sandbox_pages.delete_page(self.server.db_path, int(match[1]))
+        except sqlite3.Error:
+            self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "Sandbox 存储暂不可用"})
+            return
+        self.send_json(HTTPStatus.OK if removed else HTTPStatus.NOT_FOUND, {"removed": removed})
 
 
 def main() -> None:

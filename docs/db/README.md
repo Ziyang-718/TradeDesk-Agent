@@ -257,6 +257,15 @@ SELECT query, decision, threshold, candidates_json
 
 新增迁移的规则：**只加不改**（加表/加列/加索引），破坏性变更走新表 + 双写迁移；每次迁移必须在 `schema_migration` 落一行。
 
+## 12.5 代码模块布局
+
+| 模块 | 职责 |
+| --- | --- |
+| `demo/store/base.py` | 连接/初始化/事务 + `CoreStore`（run/audit/cache/log） |
+| `demo/store/{inquiry,evidence,decision,tasks,versions,insight,reference}.py` | 按领域拆分的 mixin |
+| `demo/store/store.py` | `Store` 组合入口 |
+| `demo/sqlite_store.py` | 兼容层（re-export），旧 import 不改 |
+
 ## 13. 与正式版映射
 
 | demo（SQLite） | 生产（PostgreSQL） |

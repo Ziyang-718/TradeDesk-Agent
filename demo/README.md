@@ -148,6 +148,36 @@ python -m demo.run --all --fresh
 
 `--fresh` 会重建整库并自动从 `demo/raw/` + `data_scraping/data/output/` 恢复参考数据。
 
+## 看板 API（只读）
+
+| 端点 | 说明 |
+| --- | --- |
+| `GET /api/inquiries` | 询盘列表（q / from / to / sort / filter / page） |
+| `GET /api/inquiries/export.xlsx` | 导出当前筛选结果 |
+| `GET /api/insights` | 洞察列表（status=all|draft|published，默认 published；kind/severity/q/limit） |
+| `GET /api/insights/<id>` | 洞察详情：正文 + evidence + citations |
+| `GET /api/evidence/<id>` | 证据详情：facts envelope + 引用原文片段 |
+
+只读连接（`mode=ro`），Host 校验只允许本机。错误语义：参数错误 400、ID 不存在 404、库不可用 503。
+
+## Store 模块结构
+
+`demo/sqlite_store.py` 现在是兼容层，实现拆到 `demo/store/`：
+
+| 模块 | 内容 |
+| --- | --- |
+| `base.py` | 连接/初始化/事务/helper + `CoreStore`（run、audit、cache、log） |
+| `inquiry.py` | `InquiryMixin`：询盘与交易对手 |
+| `evidence.py` | `EvidenceMixin`：证据、引用、快照 |
+| `decision.py` | `DecisionMixin`：评估、决策、版本链 |
+| `tasks.py` | `TaskQueueMixin`：claim/lease/retry |
+| `versions.py` | `VersionMixin`：组件版本、agent_run、匹配候选、评测 |
+| `insight.py` | `InsightMixin`：洞察、回溯、提案 |
+| `reference.py` | `ReferenceMixin`：制裁、贸易流水、静态表 |
+| `store.py` | `Store(...)` 组合上述 mixin |
+
+旧 import（`from demo.sqlite_store import Store`）保持不变；新代码建议 `from demo.store import Store`。
+
 ## 元数据与版本（可追溯）
 
 每次运行都会记录：
