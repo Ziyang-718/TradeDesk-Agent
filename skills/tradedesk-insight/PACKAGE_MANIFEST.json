@@ -1,0 +1,73 @@
+{
+  "package_name": "tradedesk-insight",
+  "version": "0.1.0",
+  "status": "released",
+  "generated_by": "scripts/build_manifest.py",
+  "files": [
+    {
+      "name": ".gitignore",
+      "sha256": "23e853a6943bfd82615495715deb7d8c958fecc18d3c8b3f4ef210392ef88bcf",
+      "bytes": 54
+    },
+    {
+      "name": "assets/playbook.json",
+      "sha256": "1fad2c7d365bbc1b96596152f455406cc01a72968bda329c2bd97f14b366cbe7",
+      "bytes": 2017
+    },
+    {
+      "name": "CHANGELOG.md",
+      "sha256": "fc233b8c3ffef1ed9e9a2ca84dd2ab45fac10155b50ad2ae2a3fb6af0f613678",
+      "bytes": 811
+    },
+    {
+      "name": "evals/evals.json",
+      "sha256": "e64aa51f4e966dceede18447302fadc66b402323085d83cd0365fd0426184677",
+      "bytes": 1238
+    },
+    {
+      "name": "references/contracts.md",
+      "sha256": "87d6c71dee9e7c7604eaed423f2c691cec1ba94fbd0bc93a1f51075b562d9f8d",
+      "bytes": 2572
+    },
+    {
+      "name": "references/evaluation.md",
+      "sha256": "9bcf4402333caa6fb86e786eedf59b3ae994906b852dd3a38176ef89f7be3262",
+      "bytes": 1921
+    },
+    {
+      "name": "references/evolution.md",
+      "sha256": "3298aefd7e794883851cc8ba68af8aa1d20164f814d16a418e30fc33f5f613b5",
+      "bytes": 1884
+    },
+    {
+      "name": "references/playbook.md",
+      "sha256": "8cde993cf3fbe901003017c0516e14a11b412bf45d98ba7cb19ea72fce579004",
+      "bytes": 1932
+    },
+    {
+      "name": "scripts/build_manifest.py",
+      "sha256": "36cc8fb8f22647218342027b7f53ba4cf0a73ab5ad040b4483a11a7730108441",
+      "bytes": 1472
+    },
+    {
+      "name": "scripts/insight.py",
+      "sha256": "352bb0ac2217db170478242901539fca5101d534c6fabc398c9623bd5805820b",
+      "bytes": 37852
+    },
+    {
+      "name": "SKILL.md",
+      "sha256": "ced1461beea45e8d24d68bdcaa4dd0ddb331ffede5e8c52e105a28cec68f9001",
+      "bytes": 4870
+    },
+    {
+      "name": "tests/test_insight.py",
+      "sha256": "7906d812ac360029a62d4735654b49ae7191f0e6afd8fc6ae7d0359e3f7387ee",
+      "bytes": 7251
+    },
+    {
+      "name": "VERSION",
+      "sha256": "e9dd8507f4bf0c6f42458e41aea833ad0bd3f6127272335eee9bf4d58541ed67",
+      "bytes": 6
+    }
+  ]
+}

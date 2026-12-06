@@ -1,6 +1,6 @@
-﻿# TradeDesk 数据库架构（SQLite · demo v5）
+﻿# TradeDesk 数据库架构（SQLite · demo v6）
 
-> 最后核对：2026-12-06 09:50 ｜ 文件：`demo/tradedesk.db` ｜ 大小 5.0 MB ｜ `PRAGMA user_version = 5`
+> 最后核对：2026-12-06 11:30 ｜ 文件：`demo/tradedesk.db` ｜ 大小 5.1 MB ｜ `PRAGMA user_version = 6`
 > 定位：**本地演示与开发库**，不是生产库。正式版按 ADR-0007 迁到 PostgreSQL + 对象存储。
 
 ## 1. 一句话架构
@@ -40,9 +40,9 @@ Runner ──claim──► Agent.handle(task, bus)
 
 | 类型 | 数量 | 说明 |
 | --- | --- | --- |
-| 主表 | 28 | 含 FTS5 虚表 `sanctions_fts` |
+| 主表 | 33 | 含 FTS5 虚表 `sanctions_fts` |
 | FTS 影子表 | 5 | `sanctions_fts_*`，由 SQLite 自动维护 |
-| 视图 | 7 | 看板与审计的只读视图 |
+| 视图 | 11 | 看板、审计、洞察的只读视图 |
 | 触发器 | 6 | 不可变约束 |
 | 索引 | 22 个命名索引 | 其中 3 个唯一；另有 3 处表级 UNIQUE 约束 |
 
@@ -108,6 +108,17 @@ Runner ──claim──► Agent.handle(task, bus)
 - `audit_event`：append-only（禁 UPDATE/DELETE），记录 `actor / action / target / before / after / trace_id`。
 - `cache`：外部响应缓存，键 `tool:sha256(params)`，带 `expires_at`。
 
+
+### 4.7 洞察（6）
+
+| 表 | 用途 | 关键点 |
+| --- | --- | --- |
+| `insight_run` | 一次洞察生成/回溯运行 | `kind`、`scope`、`playbook_version`、`engine_version`、`data_mode`、`stats_json` |
+| `insight` | 洞察正文 | `dedupe_key`（唯一，幂等）、`severity`、`status`(draft/published)、`version`、`evidence_ids_json`、`citation_ids_json`、`metrics_json` |
+| `insight_evidence` | 洞察 ↔ 证据关系 | `relation`：supports / contradicts / context |
+| `retrospective` | 历史回溯结果 | `metrics_json`、`findings_json`、窗口时间 |
+| `insight_proposal` | 可执行改进提案 | `target_kind`、`proposed_patch_json`、`status`、`applied_commit`（真实 Git SHA） |
+
 ## 5. 关系图
 
 ```mermaid
@@ -147,7 +158,10 @@ erDiagram
 4. decision     risk_assessment（rules/engine/weights/thresholds 哈希）
                 decision（verdict + decision_version + supersedes + change_reason）
                 tool_call / agent_run / audit_event
-5. 只读消费      v_decision_history / v_evidence_provenance / v_citation_index
+5. insight      insight_run → insight（读决策/证据/贸易流水，写 dedupe_key 幂等）
+6. retro        retrospective → insight_proposal（回溯指标 → 可执行提案）
+7. evolve       proposal → playbook 新版本 + component_version + git commit
+8. 只读消费      v_decision_history / v_insight_published / v_proposal_queue
 ```
 
 ## 7. 不变量与约束
@@ -176,6 +190,10 @@ erDiagram
 | `v_component_current` | 当前生效的组件版本 |
 | `v_version_lineage` | 版本继承链 |
 | `v_agent_activity` | 每个 agent 的事件聚合 |
+| `v_insight_published` | 已发布洞察 + 证据引用数 |
+| `v_insight_provenance` | 洞察的来源/版本/引用计数 |
+| `v_proposal_queue` | 待处理的改进提案 |
+| `v_retrospect_summary` | 回溯结果概览 |
 
 ## 9. 数据真实性与模式
 
@@ -235,6 +253,7 @@ SELECT query, decision, threshold, candidates_json
 | 3 | `003_trade_flow` | 采集器参考数据表 |
 | 4 | `004_evidence_simulated` | 证据真实性标记 + 历史回填 |
 | 5 | `005_versioning_citations` | 引用、组件版本、agent_run、匹配候选、评测、迁移台账 |
+| 6 | `006_insights` | 洞察、回溯、提案（`insight*` / `retrospective`） |
 
 新增迁移的规则：**只加不改**（加表/加列/加索引），破坏性变更走新表 + 双写迁移；每次迁移必须在 `schema_migration` 落一行。
 

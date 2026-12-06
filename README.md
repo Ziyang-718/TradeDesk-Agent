@@ -82,6 +82,18 @@ make seed        # 导入夹具产品库与仿真询盘
 make test        # lint + type + unit + contracts-check（离线，不联网）
 ```
 
+## Skills
+
+| Skill | 用途 | 状态 |
+| --- | --- | --- |
+| [skills/skill-forge](skills/skill-forge) | 创建/评测/工业化部署/自进化 Skill 的元技能 | 已有 |
+| [skills/tradedesk-insight](skills/tradedesk-insight) | 读库生成可追溯洞察、按需刷新数据、历史回溯并迭代 playbook | v0.1.0 |
+
+```bash
+python skills/tradedesk-insight/scripts/insight.py doctor
+python skills/tradedesk-insight/scripts/insight.py generate --scope all --dry-run
+```
+
 ## 当前状态
 
 设计 + 可运行 Demo（v0.1）：4 案例端到端跑通，24+ 测试全绿。

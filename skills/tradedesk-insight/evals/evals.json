@@ -1,0 +1,37 @@
+{
+  "skill": "tradedesk-insight",
+  "version": "0.1.0",
+  "note": "只包含代码可判定的检查；主观质量需人工评审，见 references/evaluation.md",
+  "cases": [
+    {
+      "id": "doctor-ok",
+      "kind": "code",
+      "argv": ["python", "skills/tradedesk-insight/scripts/insight.py", "doctor"],
+      "expect": { "exit": 0 }
+    },
+    {
+      "id": "snapshot-schema",
+      "kind": "code",
+      "argv": ["python", "skills/tradedesk-insight/scripts/insight.py", "snapshot"],
+      "expect": { "exit": 0, "stdout_contains": "\"schema_version\"" }
+    },
+    {
+      "id": "generate-dry-run",
+      "kind": "code",
+      "argv": ["python", "skills/tradedesk-insight/scripts/insight.py", "generate", "--scope", "all", "--dry-run"],
+      "expect": { "exit": 0, "stdout_contains": "dry_run" }
+    },
+    {
+      "id": "refresh-dry-run",
+      "kind": "code",
+      "argv": ["python", "skills/tradedesk-insight/scripts/insight.py", "refresh", "--targets", "trade", "--dry-run"],
+      "expect": { "exit": 0, "stdout_contains": "dry-run" }
+    },
+    {
+      "id": "unit-tests",
+      "kind": "code",
+      "argv": ["python", "-m", "pytest", "skills/tradedesk-insight/tests", "-q"],
+      "expect": { "exit": 0 }
+    }
+  ]
+}

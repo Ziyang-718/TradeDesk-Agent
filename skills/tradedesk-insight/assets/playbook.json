@@ -1,0 +1,77 @@
+{
+  "name": "tradedesk-insight",
+  "version": "0.1.0",
+  "engine_version": "1.0.0",
+  "description": "读取 TradeDesk SQLite，生成可追溯洞察并写回；支持按需刷新数据、历史回溯与 playbook 迭代。",
+  "scope": {
+    "default": "all",
+    "supported": ["all", "case:<id>"]
+  },
+  "thresholds": {
+    "manual_review_rate_warn": 0.35,
+    "fixture_ratio_warn": 0.5,
+    "evidence_coverage_warn": 0.8,
+    "stale_evidence_days": 90,
+    "min_decisions_for_insight": 1
+  },
+  "required_evidence_kinds": ["sanctions_screen", "domain_whois", "dns_mx"],
+  "data_policy": {
+    "require_live_for_publish": false,
+    "note": "fixture 数据允许生成 draft，但发布时应在 UI 标注 data_mode"
+  },
+  "insight_kinds": {
+    "risk_concentration": {
+      "enabled": true,
+      "requires": ["decision"],
+      "min_cases": 1
+    },
+    "coverage_gap": {
+      "enabled": true,
+      "requires": ["evidence", "risk_assessment"],
+      "min_cases": 1
+    },
+    "market_trend": {
+      "enabled": true,
+      "requires": ["trade_flow"],
+      "min_rows": 2
+    },
+    "ops_health": {
+      "enabled": true,
+      "requires": ["evidence", "tool_call"],
+      "min_rows": 1
+    }
+  },
+  "retrospect": {
+    "window_days": 30,
+    "min_sample": 2,
+    "proposal_targets": ["playbook"]
+  },
+  "refresh": {
+    "targets": ["trade", "sanctions"],
+    "defaults": {
+      "trade": {
+        "reporters": "CHN",
+        "partners": "DE,FR,US,CU",
+        "hs": "9405,3924,8516",
+        "flows": "X",
+        "periods": "2023",
+        "batch_periods": 1
+      },
+      "sanctions": {
+        "mode": "bulk",
+        "countries": "",
+        "limit": 5000
+      }
+    }
+  },
+  "evolution": {
+    "whitelist": [
+      "skills/tradedesk-insight/assets",
+      "skills/tradedesk-insight/VERSION",
+      "skills/tradedesk-insight/CHANGELOG.md",
+      "skills/tradedesk-insight/PACKAGE_MANIFEST.json"
+    ],
+    "check": "python -m pytest skills/tradedesk-insight/tests -q",
+    "version_bump": "patch"
+  }
+}
