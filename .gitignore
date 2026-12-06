@@ -7,21 +7,22 @@ venv/
 .env.*
 !.env.example
 
-# Demo 运行产物（暂时入库）
+# Demo 运行产物（本地生成，不入库）
 demo/*.db
 demo/*.db-wal
 demo/*.db-shm
-#demo/raw/
-#demo/cache/
-#demo/reports/
-#demo/cases.json
+demo/raw/
+demo/cache/
+demo/reports/
+demo/cases.json
 
 # 采集器产物（重新运行脚本即可再生成）
 data_scraping/data/
+data_scraping/__pycache__/
 
-# 数据/模型（暂时入库）
-#/data/
-#*.sqlite
+# 数据/模型
+/data/
+*.sqlite
 
 # 本地渲染工具链（mermaid + Chrome）
 .tools/
