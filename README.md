@@ -1,4 +1,4 @@
-# TradeDesk-Agent
+﻿# TradeDesk-Agent
 
 外贸**交易可行性决策**工作台：把一条询盘变成「可发的报价 + 有证据的买家背调 + 可辩护的决策」。
 
@@ -23,6 +23,7 @@
 | [docs/12-architecture-skills.md](docs/12-architecture-skills.md) | 架构 skill 的使用边界（DB 变更、规则接入、看板契约） |
 | [docs/13-abc-parallel-work-plan.md](docs/13-abc-parallel-work-plan.md) | ABC 并行一致性计划（数据流、冻结契约、合并 DoD） |
 | [docs/14-day1-roadmap.md](docs/14-day1-roadmap.md) | **Day-1 路线图**：A/B/C 泳道图 + Gantt（含 PNG） |
+| [docs/15-risk-signal-apis.md](docs/15-risk-signal-apis.md) | **风险信号 API 选型**：按维度选源、字段映射、优先级与合规 |
 
 ## 1 天 Demo 资产（`demo/`）
 

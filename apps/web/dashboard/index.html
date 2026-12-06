@@ -7,6 +7,9 @@
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./sources.css">
   <link rel="stylesheet" href="./media.css">
+  <link rel="stylesheet" href="./worklist.css">
+  <script defer src="./worklist-sample.js"></script>
+  <script defer src="./worklist.js"></script>
   <script defer src="./sources.js"></script>
   <script defer src="./media.js"></script>
   <script defer src="./dashboard.js"></script>
@@ -17,25 +20,20 @@
     <div class="rail-label" aria-hidden="true">TRADE<br>DESK</div>
     <nav aria-label="工作台导航">
       <a href="#overview">总览</a>
-      <a href="#cases">询盘队列</a>
-      <a href="#signals">风险详情</a>
-      <a href="#sources">数据来源</a>
-      <a href="#media">媒体取证</a>
+      <a href="#worklist">询盘检索</a>
+      <a href="#walkthrough">案例解析</a>
     </nav>
   </aside>
 
   <main id="overview">
+    <header class="desk-mast"><span>TRADEDESK / 询盘管理</span><h1>外贸风险工作台</h1></header>
+    <section id="worklist" aria-label="询盘检索与跟进"></section>
+    <details id="walkthrough">
+      <summary>案例解析 <small>四个固定示例 · 规则、来源与沟通证据</small></summary>
     <header class="topbar">
       <div class="crumb">TRADEDESK <b>/</b> 工作台 <span class="demo-tag" id="data-mode">空白模式</span></div>
       <button class="mode-toggle" type="button" data-mode-toggle aria-pressed="false">演示数据</button>
     </header>
-
-    <section class="hero" aria-labelledby="desk-title">
-      <div>
-        <h1 id="desk-title">外贸风险工作台</h1>
-        <p>复核询盘、判定规则和证据来源。</p>
-      </div>
-    </section>
 
     <section class="metrics" aria-label="概览指标">
       <article class="metric">
@@ -86,6 +84,7 @@
 
     <div id="sources" class="workspace-section"></div>
     <div id="media" class="workspace-section"></div>
+    </details>
     <footer><span>TRADEDESK AGENT</span><span>本地工作台</span></footer>
   </main>
   <p class="desk-status" id="desk-status" role="status"></p>

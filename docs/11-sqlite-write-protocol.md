@@ -36,3 +36,21 @@ SQLite schema 只服务于 demo 与开发夹具。正式 API 使用 SQLAlchemy/A
 ## ABC 并行开发边界
 
 当采集器、风控算法和平台同时开发时，爬虫只返回 `ToolResult/EvidenceDraft`，不直连业务 DB；平台提供唯一写仓库；规则引擎读取由 evidence ID 列表固定的快照。不得在同一个共享 SQLite 文件上做多 writer 并行开发。字段/dimension 变更流程、决策 snapshot 键和集成顺序见 [ABC 并行开发计划](13-abc-parallel-work-plan.md)。
+
+## 实现状态（A，2026-12-06）
+
+| 协议要求 | 落地位置 | 验证 |
+| --- | --- | --- |
+| 唯一写入入口 | `demo/sqlite_store.py::Store` | `demo/tests/test_store.py` |
+| 证据幂等追加 | `Store.append_evidence`（`run_id+kind+subject+payload_sha256`） | `test_evidence_is_idempotent` |
+| 证据不可变 | `trg_evidence_immutable` + 新行修订 | `test_evidence_cannot_be_updated` |
+| 快照冻结、同集合同 ID | `Store.freeze_snapshot` / `load_snapshot` | `test_snapshot_is_idempotent_and_ordered` |
+| 决策按快照版本化 | `ux_decision_version` + `save_decision` | `test_decision_versions_by_snapshot` |
+| 任务领取/租约/重试/dead | `Store.claim*` / `heartbeat` / `fail` | `test_task_claim_fail_and_dead`、`test_task_retry_requeues_with_backoff` |
+| 审计 append-only | `trg_audit_no_update/delete` | `test_audit_is_append_only` |
+| agent 只经总线 | `demo/bus.py`（不暴露 SQL） | `test_agent_log_and_messages_written` |
+
+已知偏差：`decision` 行的 `status`（复核/推翻）允许 UPDATE，以保证人工复核留痕；
+决策的**结论内容**不覆盖，新证据一律新增版本行。
+
+一键验证：`python -m pytest demo/tests -q`（16 passed）＋ `python -m demo.run --all --fresh`。

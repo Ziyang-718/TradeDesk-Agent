@@ -1,0 +1,61 @@
+.desk-mast { padding: 30px 0 18px; border-bottom: 6px solid var(--ink); }
+.desk-mast span { font: 600 12px var(--mono); letter-spacing: .08em; }
+.desk-mast h1 { margin: 8px 0 0; font-size: clamp(32px, 4vw, 58px); line-height: 1.15; }
+#worklist { margin: 18px 0 30px; min-width: 0; }
+#worklist h2 { margin: 0 0 10px; font-size: 24px; }
+#worklist small { color: #505348; }
+#worklist button, #worklist input, #worklist select { font: inherit; color: inherit; }
+#worklist button, #worklist select, #worklist input:not([type=checkbox]) {
+  min-height: 36px; max-width: 100%; padding: 6px 10px; border: 1px solid var(--ink);
+  border-radius: 0; background: var(--white);
+}
+#worklist input[type=checkbox] { accent-color: var(--ink); width: 16px; height: 16px; }
+#worklist button[aria-pressed=true], #worklist button[aria-current=true] { background: var(--ink); color: var(--lime); }
+#worklist button:hover:enabled { box-shadow: inset 0 -2px var(--ink); }
+#worklist button:disabled { color: #686962; background: #eeeee7; cursor: default; border-color: var(--line); }
+.worklist-head, .worklist-modes, .worklist-actions, .worklist-page { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.worklist-head { justify-content: space-between; }
+.worklist-controls { display: flex; flex-wrap: wrap; gap: 10px; padding: 16px 0; margin-top: 12px; border-top: 2px solid var(--ink); }
+.worklist-controls label { display: grid; gap: 4px; font-size: 13px; }
+.worklist-actions, .worklist-page { padding: 12px 0; font-size: 13px; }
+.worklist-scroll { max-width: 100%; max-height: 65vh; overflow: auto; scrollbar-gutter: stable; }
+.worklist-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.worklist-table th, .worklist-table td { text-align: start; padding: 9px 6px; border-bottom: 1px solid var(--line); }
+.worklist-table th { position: sticky; top: 0; z-index: 1; background: var(--ink); color: var(--white); white-space: nowrap; }
+.worklist-saved { border-top: 2px solid var(--ink); padding-top: 12px; }
+.worklist-saved summary { cursor: pointer; font-weight: 700; }
+.worklist-saved li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-block: 4px; }
+.worklist-table tr:focus-within, .worklist-table tbody tr:hover { background: #f1f3e7; }
+.worklist-status { border-inline-start: 4px solid var(--ink); padding-inline-start: 9px; font-size: 14px; }
+.worklist-detail { padding: 14px; background: var(--paper); overflow-wrap: anywhere; }
+.worklist-table td { vertical-align: top; }
+.worklist-table td small, .worklist-secondary { display: block; margin: 4px 0; line-height: 1.45; }
+.worklist-task { font-weight: 700; }
+.worklist-change { font-size: 13px; }
+.worklist-change.changed { border-inline-start: 4px solid #b74729; padding-inline-start: 7px; font-weight: 700; }
+.worklist-detail { margin-block: 14px; padding: clamp(14px, 2vw, 28px); border: 2px solid var(--ink); background: var(--white); }
+.worklist-detail h3 { margin: 0 0 12px; font-size: clamp(19px, 2vw, 28px); }
+.worklist-detail h4 { margin: 0 0 6px; font-size: 16px; }
+.worklist-detail-lead { padding: 14px 16px; background: #eef3db; border-inline-start: 5px solid var(--ink); }
+.worklist-detail-lead > strong { display: inline-block; margin-inline-start: 8px; font-size: 18px; }
+.worklist-changes li { padding-block: 5px; }
+.worklist-changes li > span { display: block; margin-top: 2px; }
+.worklist-changes li > span:last-child { color: #214f36; }
+.worklist-detail-section { border-top: 1px solid var(--line); padding-block: 12px; }
+.worklist-detail :is(p, ul, ol) { margin-block: 6px; line-height: 1.55; }
+.worklist-citations { padding-inline-start: 26px; }
+.worklist-citation { padding: 10px 8px; scroll-margin: 16px; }
+.worklist-citation:is(:target, :focus) { background: #f0f8c8; outline: 2px solid var(--ink); }
+.worklist-detail a { color: #244e40; text-underline-offset: 3px; }
+.worklist-citation-ref { display: inline-block; padding-inline: 4px; font: 700 12px var(--mono); }
+@media (min-width: 721px) {
+  .worklist-table td:nth-child(4) { min-width: 12em; }
+}
+#walkthrough { margin: 32px 0; }
+#walkthrough > summary { padding: 18px 0; border-block: 3px solid var(--ink); cursor: pointer; font-weight: 700; font-size: 20px; }
+#walkthrough > summary small { font-size: 13px; font-weight: 400; margin-left: 8px; }
+@media (max-width: 720px) {
+  #worklist.panel { padding: 12px; }
+  .worklist-controls label { max-width: 100%; }
+  #walkthrough > summary small { display: block; margin: 6px 0 0; }
+}

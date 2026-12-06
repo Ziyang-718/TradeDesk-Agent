@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """Demo 数据源连通性探测（只用标准库，不联网失败也能给出清晰原因）。
 
 用法:
@@ -25,6 +25,17 @@ from pathlib import Path
 UA = {"User-Agent": "TradeDeskDemo/0.1 (+source-probe)", "Accept": "application/json,text/csv,*/*"}
 CTX = ssl.create_default_context()
 
+# 扩展候选（--extended）：B 采集器的备选源，仍全部免 key
+EXTENDED = [
+    ("sec_edgar", "https://www.sec.gov/files/company_tickers.json", False, "json", "GET", None,
+     {"User-Agent": "TradeDeskDemo research contact@example.com"}),
+    ("gdelt_media", "https://api.gdeltproject.org/api/v2/doc/doc?query=%22trade%20fraud%22&mode=artlist&format=json&maxrecords=2", False, "json", "GET", None, None),
+    ("eu_sanctions", "https://webgate.ec.europa.eu/fsd/fsf/public/files/csvFullSanctionsList_1_1/content?token=dG9rZW4tMjAxNw", False, "csv", "GET", None, None),
+    ("un_sanctions", "https://scsanctions.un.org/resources/xml/en/consolidated.xml", False, "text", "GET", None, None),
+    ("cloudflare_doh", "https://cloudflare-dns.com/dns-query?name=siemens.com&type=MX", False, "json", "GET", None,
+     {"Accept": "application/dns-json"}),
+    ("certspotter", "https://api.certspotter.com/v1/issuances?domain=example.com&include_subdomains=true&expand=dns_names", False, "json", "GET", None, None),
+]
 # name, url, required(硬依赖), expect(json|csv|text), method, body, headers
 PROBES = [
     ("gleif", "https://api.gleif.org/api/v1/lei-records?filter%5Bentity.legalName%5D=Siemens&page%5Bsize%5D=1", True, "json", "GET", None, None),
@@ -135,12 +146,15 @@ def domain_card(domain: str) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--all", action="store_true", help="包含已知不稳定源")
+    ap.add_argument("--extended", action="store_true", help="追加 B 的备选采集源")
     ap.add_argument("--json", metavar="PATH", help="结果写入 JSON")
     ap.add_argument("--domain", metavar="DOMAIN", help="额外探测一个域名")
     ap.add_argument("--timeout", type=int, default=30)
     args = ap.parse_args()
 
     items = [p for p in PROBES if args.all or p[0] not in ("crtsh", "disify")]
+    if args.extended:
+        items = items + EXTENDED
     print(f"probe {len(items)} sources @ {datetime.now().astimezone().isoformat(timespec='seconds')}")
     results = []
     with cf.ThreadPoolExecutor(max_workers=8) as ex:

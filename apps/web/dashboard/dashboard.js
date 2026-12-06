@@ -68,7 +68,7 @@
 
   const byId = (id) => document.getElementById(id);
   const modeToggle = document.querySelector('.topbar .mode-toggle');
-  const filters = [...document.querySelectorAll('[data-filter]')];
+  const filters = [...document.querySelectorAll('#cases [data-filter]')];
   const queue = byId('queue-rows');
   const detail = byId('case-detail');
   let sample = false;

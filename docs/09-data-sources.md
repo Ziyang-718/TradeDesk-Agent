@@ -1,8 +1,9 @@
-# 09 · Demo 数据源清单（已实测）
+﻿# 09 · Demo 数据源清单（已实测）
 
 > 实测时间：2026-12-05 23:48–23:51（UTC+8），从本机直连，共 4 轮。
 > 结论标记：**✅ 可用**（当天可直接接）、**⚠️ 有条件**（需 key/需降级）、**❌ 当天不接**。
 > 延迟为本机实测值，客户网络可能不同，排查方法见 `demo/sources_probe.py`。
+> 更完整的采集器选型（含 UK CH / ABN / SEC / EU & UN 制裁 / GDELT / urlscan / emailrep）见 [15-risk-signal-apis.md](15-risk-signal-apis.md)。
 
 ## 1. 总览
 

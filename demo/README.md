@@ -1,4 +1,4 @@
-# demo/ · 1 天演示的可运行资产
+﻿# demo/ · 1 天演示的可运行资产
 
 配套文档：[一天计划](../docs/08-demo-day-plan.md) ｜ [数据源](../docs/09-data-sources.md) ｜ [风控 v0.1](../docs/10-risk-strategy-v0.1.md)
 
@@ -25,7 +25,7 @@ python demo/rules_eval.py --selftest
 | 文件 | 用途 | Owner |
 | --- | --- | --- |
 | `schema.sql` | 总线表 + 领域表 + 视图 + 触发器（证据不可变） | A |
-| `sources_probe.py` | 10 个源连通性/延迟/结构自检，`--domain` 可查域名年龄 | A/C |
+| `sources_probe.py` | 连通性/延迟/结构自检；`--extended` 追加 6 个备选源，`--domain` 查域名年龄 | A/C |
 | `fetch_data.py` | 下载 OFAC/OpenSanctions，灌静态表，建 FTS5 | C |
 | `risk_rules.v0.1.yaml` | 8 条硬停 + 2 条底线 + 五维评分 + 条件库（受限 Python 表达式） | C |
 | `rules_eval.py` | 规则求值参考实现 + 4 案例自检（`--selftest`） | C |
@@ -48,6 +48,74 @@ python demo/sqlite_store.py
 默认文件为 `demo/tradedesk.db`；可以通过 `TRADEDESK_DB` 或显式调用 `initialize(path)` 改变路径。`sqlite_store.connect()` 统一设置 WAL、外键和 busy timeout；`transaction()` 提供短事务；`insert_message()` 按稳定消息 ID 幂等写入，ID 被不同 payload 重用时会报冲突。外部调用必须在事务之外执行。写入约定见 `docs/11-sqlite-write-protocol.md`。
 
 首次初始化会创建表和索引，但不会覆盖或清空既有数据库。不要把真实客户资料、密钥或原始制裁名单提交到仓库。
+
+## 本地询盘看板
+
+在仓库根目录启动 HTTP 服务，再打开 [本地看板](http://127.0.0.1:8000/)。
+
+```bash
+python demo/dashboard_server.py --db demo/tradedesk.db
+```
+
+省略 `--db` 时读取 `TRADEDESK_DB` 或默认库 `demo/tradedesk.db`。可用 `--port` 指定端口。服务以只读模式打开 SQLite 文件。新建库时会创建看板索引，已有库可选用 SQLite 命令行补充索引。
+
+```bash
+sqlite3 demo/tradedesk.db ".read demo/migrations/002_dashboard_indexes.sql"
+```
+
+`GET /api/inquiries` 支持以下查询参数，可组合使用。
+
+- `q` 在询盘 ID、案例 ID、买家名称和国家中匹配字面子串，ASCII 字母不区分大小写。
+- `from`、`to` 为 UTC 日期，格式为 `YYYY-MM-DD`，包含首尾日期。数据库中的 `received_at` 按 schema 约定保存为 ISO-8601 UTC 字符串。
+- `sort` 可用 `newest`（默认）、`oldest`、`score_desc`、`score_asc`，按评分排序时，空评分排在最后。
+- `filter` 可用 `all`（默认）、`attention`（人工复核和拒绝）、`complete`（可推进和有条件推进）。
+- `page` 从 1 开始，超出末页时返回末页。`page_size` 默认 25，最多 100。响应返回 `items`、`total`、`page`、`pageSize` 和供看板识别本地库的 `databaseId`。
+
+每条询盘读取创建时间最新的决策，时间相同则按决策 ID 降序选择。`reviewStatus` 展示该决策的复核状态，`citations` 仅展示该决策显式引用、同一运行与买家且未标记敏感的证据摘要。暂无决策时，判定、评分和复核状态均为空。
+
+## 后端链路（A）：契约 → 单写入口 → 总线 → runner
+
+```
+case fixture
+   │  seed.py：建 run + intake 任务
+   ▼
+Runner（单进程调度器）──claim_any──► Agent.handle(task, bus)
+   │                                     │
+   │ Intake: inquiry + party + requirement
+   │ DD:     evidence 落库 → freeze_snapshot
+   │ Decision: rules_eval → assessment + decision（同事务）
+   ▼
+SQLite（tradedesk.db）──► dashboard_server → 看板
+```
+
+```bash
+# 4 个案例跑通（离线，用 cases.example.json 的 mock_evidence）
+python -m demo.run --all --fresh
+
+# 只跑一个案例，验证管道
+python -m demo.run --smoke
+
+# 跑完直接起看板
+python -m demo.run --all --serve --port 8000
+
+# 后端测试（16 个用例）
+python -m pytest demo/tests -q
+```
+
+| 文件 | 职责 |
+| --- | --- |
+| `contracts.py` | `Requirement` / `EvidenceDraft` / `Assessment` / `DecisionDraft`，facts envelope 与证据哈希 |
+| `sqlite_store.py` | **唯一写入入口**：证据批量幂等追加、冻结快照、决策版本化、任务队列、审计、缓存、静态表查询 |
+| `bus.py` | Agent 视角：`claim/complete/fail/emit/log/enqueue`，B/C 不碰 SQL |
+| `runner.py` | 单进程调度器，按 `task.kind` 分发；`idle_timeout` 后退出；单任务异常不终止整个 run |
+| `seed.py` | 案例 → run + intake 任务；`seed_and_run()` 一键跑完 |
+| `agents/base.py` | `Agent` 抽象：`name` + `kinds` + `handle()` |
+| `agents/reference.py` | Intake/DD/Decision 的**参考实现**（mock 证据 + 规则判定），B/C 用真实实现替换 |
+| `run.py` | CLI：`--all/--smoke/--case/--fresh/--serve/--json` |
+
+**边界**：B 只返回 `EvidenceDraft`，C 只返回 `Assessment + DecisionDraft`；两者都不打开业务库连接，落库由 A 的 Store 在一次短事务里完成。证据行不可 UPDATE（触发器），修订必须新插一条并由新快照引用。
+
+`--fresh` 会重建整库并从 `demo/raw/` 重新灌名单——因为 audit/assessment 是 append-only，不能删行。
 
 ## 已验证的踩坑（当天直接避开）
 

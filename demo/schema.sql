@@ -83,6 +83,7 @@ CREATE TABLE IF NOT EXISTS inquiry (
   created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ux_inquiry_case ON inquiry(run_id, case_id);
+CREATE INDEX IF NOT EXISTS ix_inquiry_received ON inquiry(received_at DESC, id DESC);
 
 CREATE TABLE IF NOT EXISTS party (
   id            TEXT PRIMARY KEY,
@@ -190,6 +191,8 @@ CREATE TABLE IF NOT EXISTS decision (
 -- 用 v_case_status / current_decision_id 指向当前版本。
 CREATE UNIQUE INDEX IF NOT EXISTS ux_decision_version
   ON decision(inquiry_id, rules_version, evidence_snapshot_id);
+CREATE INDEX IF NOT EXISTS ix_decision_latest
+  ON decision(inquiry_id, created_at DESC, id DESC);
 
 CREATE TABLE IF NOT EXISTS audit_event (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,

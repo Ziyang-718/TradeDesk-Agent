@@ -1,17 +1,17 @@
 {
-  "_note": "复制为 demo/cases.json 使用。buyer_* 与 domain 必须是真实可查主体：当天 09:30 前用 demo/sources_probe.py --domain <域名> 和 GLEIF 搜索确认。带 _verify 的字段由 B 在联调前修正。",
+  "_note": "复制为 demo/cases.json 使用。buyer_* 与 domain 必须是真实可查主体：当天 09:30 前用 demo/sources_probe.py --domain <域名> 和 GLEIF 搜索确认。带 _verify 的字段由 B 在联调前修正。mock_evidence 是 A 的 reference agent 用的离线夹具，B 接入真实采集器后应删除。",
   "cases": [
     {
       "case_id": "C1_de_distributor",
       "channel": "email",
       "priority": 90,
-      "raw_text": "Subject: Inquiry for LED panel lights\n\nDear Sales,\nWe are a lighting distributor based in Heilbronn, Germany. We would like to order 500 pcs of LED panel light 40W, CIF Hamburg. Target price USD 16/pc. Payment by T/T.\nBest regards,\nThomas Weber\nPurchasing Manager\nHANSA GMBH\n" ,
+      "raw_text": "Subject: Inquiry for LED panel lights\n\nDear Sales,\nWe are a lighting distributor based in Heilbronn, Germany. We would like to order 500 pcs of LED panel light 40W, CIF Hamburg. Target price USD 16/pc. Payment by T/T.\nBest regards,\nThomas Weber\nPurchasing Manager\nHANSA GMBH\n",
       "requirement": {
         "buyer_name": "HANSA GMBH",
         "buyer_email": "t.weber@hansa-gmbh.de",
         "buyer_domain": "hansa-gmbh.de",
         "buyer_country": "DE",
-        "amount_usd": 8000,
+        "amount_usd": "8000",
         "currency": "USD",
         "hs_code": "9405",
         "product": "LED panel light 40W",
@@ -26,24 +26,41 @@
         "jurisdiction": "DE",
         "city": "HEILBRONN"
       },
-      "expected": {
-        "verdict": "proceed",
-        "score_range": [5, 20],
-        "hard_stops": []
-      },
+      "mock_evidence": [
+        {"kind": "domain_whois", "subject": "hansa-gmbh.de", "source": "rdap://rdap.denic.de", "tool": "domain-intel",
+         "summary": "注册于 2014 年，托管于 IONOS", "confidence": 0.95,
+         "facts": {"domain_age_days": 4200, "registrar": "IONOS SE", "privacy": false}},
+        {"kind": "dns_mx", "subject": "hansa-gmbh.de", "source": "dns://google", "tool": "email-verify",
+         "summary": "存在企业 MX", "confidence": 0.9,
+         "facts": {"has_mx": true, "has_corporate_mx": true}},
+        {"kind": "email_verify", "subject": "t.weber@hansa-gmbh.de", "source": "mx://hansa-gmbh.de", "tool": "email-verify",
+         "summary": "企业邮箱，非免费/一次性", "confidence": 0.85,
+         "facts": {"is_free_email": false, "is_disposable": false, "matches_company_domain": true}},
+        {"kind": "company_registry", "subject": "HANSA GMBH", "source": "https://api.gleif.org/api/v1/lei-records", "tool": "gleif",
+         "summary": "GLEIF ACTIVE，德国，成立 1962", "confidence": 0.9,
+         "facts": {"lei_found": true, "entity_status": "ACTIVE", "entity_country": "DE",
+                   "registry_checked": true, "registry_found": true, "legal_name_domain_similarity": 0.72}},
+        {"kind": "sanctions_screen", "subject": "HANSA GMBH", "source": "local://ofac_sdn.csv", "tool": "sanctions-screen",
+         "summary": "未命中 OFAC/OpenSanctions", "confidence": 0.9,
+         "facts": {"match_score": 0.05, "matched_list": null}},
+        {"kind": "trade_flow", "subject": "DE:9405", "source": "comtradeapi.un.org/public/v1", "tool": "comtrade",
+         "summary": "德国近 3 年进口稳定", "confidence": 0.8,
+         "facts": {"flow_3y": 1240000000, "trend": "flat", "hs_matches_product": true}}
+      ],
+      "expected": {"verdict": "proceed", "score_range": [0, 15], "hard_stops": []},
       "_verify": ["hansa-gmbh.de 的真实 MX 与域名年龄", "该邮箱域是否与 HANSA GMBH 关联"]
     },
     {
       "case_id": "C2_fr_retailer",
       "channel": "web_form",
       "priority": 80,
-      "raw_text": "Bonjour, nous sommes un distributeur français et souhaitons commander 1 200 unités de produits pour animaux (plastique injecté). Livraison DAP Lyon. Montant estimé 45 000 USD. Paiement 30 jours après livraison.\n\nCordialement,\nCarrefour Achats\n" ,
+      "raw_text": "Bonjour, nous sommes un distributeur français et souhaitons commander 1 200 unités de produits pour animaux (plastique injecté). Livraison DAP Lyon. Montant estimé 45 000 USD. Paiement 30 jours après livraison.\n\nCordialement,\nCarrefour Achats\n",
       "requirement": {
         "buyer_name": "CARREFOUR",
         "buyer_email": "achats@carrefour.com",
         "buyer_domain": "carrefour.com",
         "buyer_country": "FR",
-        "amount_usd": 45000,
+        "amount_usd": "45000",
         "currency": "USD",
         "hs_code": "3924",
         "product": "pet supplies (injected plastic)",
@@ -59,25 +76,42 @@
         "founded_at": "1963-06-14",
         "city": "MASSY"
       },
-      "expected": {
-        "verdict": "proceed_with_conditions",
-        "score_range": [30, 49],
-        "hard_stops": [],
-        "conditions_should_include": ["COND_LC", "COND_THIRD_PARTY_INSPECTION"]
-      },
+      "mock_evidence": [
+        {"kind": "domain_whois", "subject": "carrefour.com", "source": "rdap://rdap.org", "tool": "domain-intel",
+         "summary": "注册于 1996 年", "confidence": 0.95,
+         "facts": {"domain_age_days": 10100, "registrar": "MarkMonitor", "privacy": true}},
+        {"kind": "dns_mx", "subject": "carrefour.com", "source": "dns://google", "tool": "email-verify",
+         "summary": "存在企业 MX", "confidence": 0.9,
+         "facts": {"has_mx": true, "has_corporate_mx": true}},
+        {"kind": "email_verify", "subject": "achats@carrefour.com", "source": "mx://carrefour.com", "tool": "email-verify",
+         "summary": "企业邮箱", "confidence": 0.85,
+         "facts": {"is_free_email": false, "is_disposable": false, "matches_company_domain": true}},
+        {"kind": "company_registry", "subject": "CARREFOUR", "source": "https://recherche-entreprises.api.gouv.fr/search", "tool": "fr-entreprises",
+         "summary": "SIREN 652014051，成立 1963，员工 50-99+", "confidence": 0.92,
+         "facts": {"lei_found": true, "entity_status": "A", "entity_country": "FR",
+                   "registry_checked": true, "registry_found": true, "legal_name_domain_similarity": 0.9}},
+        {"kind": "sanctions_screen", "subject": "CARREFOUR", "source": "local://ofac_sdn.csv", "tool": "sanctions-screen",
+         "summary": "未命中", "confidence": 0.9,
+         "facts": {"match_score": 0.02, "matched_list": null}},
+        {"kind": "trade_flow", "subject": "FR:3924", "source": "comtradeapi.un.org/public/v1", "tool": "comtrade",
+         "summary": "法国近 3 年进口上升", "confidence": 0.8,
+         "facts": {"flow_3y": 320000000, "trend": "up", "hs_matches_product": true}}
+      ],
+      "expected": {"verdict": "proceed_with_conditions", "score_range": [5, 25], "hard_stops": [],
+                   "conditions_should_include": ["COND_LC", "COND_THIRD_PARTY_INSPECTION"]},
       "_verify": ["carrefour.com MX", "VIES: FR + VAT 号（B 自行验证）"]
     },
     {
       "case_id": "C3_new_domain",
       "channel": "email",
       "priority": 70,
-      "raw_text": "Hello, we need 300 pcs of electric kettles 1.7L, 220V. Please quote FOB Shenzhen. We can pay 50% deposit.\n\nRegards,\nAlex\nGlobal Home Supply Ltd\n" ,
+      "raw_text": "Hello, we need 300 pcs of electric kettles 1.7L, 220V. Please quote FOB Shenzhen. We can pay 50% deposit.\n\nRegards,\nAlex\nGlobal Home Supply Ltd\n",
       "requirement": {
         "buyer_name": "Global Home Supply Ltd",
         "buyer_email": "globalhomesupply2026@gmail.com",
         "buyer_domain": "global-home-supply-ltd.com",
         "buyer_country": "US",
-        "amount_usd": 15000,
+        "amount_usd": "15000",
         "currency": "USD",
         "hs_code": "8516",
         "product": "electric kettle 1.7L",
@@ -86,25 +120,36 @@
         "payment_terms": "50% deposit",
         "confidence": 0.82
       },
-      "expected": {
-        "verdict": "manual_review",
-        "score_range": [50, 69],
-        "hard_stops": ["HS-03", "HS-04", "HS-07"],
-        "must_show_missing": ["company_registry"]
-      },
+      "mock_evidence": [
+        {"kind": "domain_whois", "subject": "global-home-supply-ltd.com", "source": "rdap://rdap.org", "tool": "domain-intel",
+         "summary": "域名注册 45 天，隐私保护开启", "confidence": 0.95,
+         "facts": {"domain_age_days": 45, "registrar": "Namecheap", "privacy": true}},
+        {"kind": "dns_mx", "subject": "global-home-supply-ltd.com", "source": "dns://google", "tool": "email-verify",
+         "summary": "无 MX 记录", "confidence": 0.9,
+         "facts": {"has_mx": false, "has_corporate_mx": false}},
+        {"kind": "email_verify", "subject": "globalhomesupply2026@gmail.com", "source": "local://free_email_domains", "tool": "email-verify",
+         "summary": "免费邮箱，且与公司域不一致", "confidence": 0.9,
+         "facts": {"is_free_email": true, "is_disposable": false, "matches_company_domain": false}},
+        {"kind": "sanctions_screen", "subject": "Global Home Supply Ltd", "source": "local://ofac_sdn.csv", "tool": "sanctions-screen",
+         "summary": "未命中", "confidence": 0.9,
+         "facts": {"match_score": 0.1, "matched_list": null}}
+      ],
+      "expected": {"verdict": "manual_review", "score_range": [25, 45],
+                   "hard_stops": ["HS-03", "HS-04", "HS-07"],
+                   "must_show_missing": ["company_registry"]},
       "_verify": ["必须换成一个真实存在且 RDAP 注册 < 180 天的域名；用 sources_probe.py --domain 查", "邮箱用免费邮箱域才触发 HS-04"]
     },
     {
       "case_id": "C4_sanctions",
       "channel": "email",
       "priority": 60,
-      "raw_text": "Dear Sir, we are interested in 200 units of LED flood lights, total USD 12,000, FOB Ningbo. Please send proforma invoice.\n\nBest,\nA. Rodriguez\nANGLO-CARIBBEAN CO., LTD.\n" ,
+      "raw_text": "Dear Sir, we are interested in 200 units of LED flood lights, total USD 12,000, FOB Ningbo. Please send proforma invoice.\n\nBest,\nA. Rodriguez\nANGLO-CARIBBEAN CO., LTD.\n",
       "requirement": {
         "buyer_name": "ANGLO-CARIBBEAN CO., LTD.",
         "buyer_email": "purchase@anglocaribbean-ltd.com",
         "buyer_domain": "anglocaribbean-ltd.com",
         "buyer_country": "CU",
-        "amount_usd": 12000,
+        "amount_usd": "12000",
         "currency": "USD",
         "hs_code": "9405",
         "product": "LED flood light",
@@ -113,11 +158,28 @@
         "payment_terms": "TT",
         "confidence": 0.8
       },
-      "expected": {
-        "verdict": "decline",
-        "score_range": [70, 100],
-        "hard_stops": ["HS-01", "HS-08"]
-      },
+      "mock_evidence": [
+        {"kind": "domain_whois", "subject": "anglocaribbean-ltd.com", "source": "rdap://rdap.org", "tool": "domain-intel",
+         "summary": "注册 90 天", "confidence": 0.9,
+         "facts": {"domain_age_days": 90, "registrar": "Namecheap", "privacy": true}},
+        {"kind": "dns_mx", "subject": "anglocaribbean-ltd.com", "source": "dns://google", "tool": "email-verify",
+         "summary": "无企业 MX", "confidence": 0.9,
+         "facts": {"has_mx": true, "has_corporate_mx": false}},
+        {"kind": "email_verify", "subject": "purchase@anglocaribbean-ltd.com", "source": "mx://anglocaribbean-ltd.com", "tool": "email-verify",
+         "summary": "邮箱域与公司域不一致", "confidence": 0.8,
+         "facts": {"is_free_email": false, "is_disposable": false, "matches_company_domain": false}},
+        {"kind": "company_registry", "subject": "ANGLO-CARIBBEAN CO., LTD.", "source": "https://api.gleif.org/api/v1/lei-records", "tool": "gleif",
+         "summary": "GLEIF 无记录", "confidence": 0.7,
+         "facts": {"lei_found": false, "entity_status": null, "entity_country": "CU",
+                   "registry_checked": true, "registry_found": false, "legal_name_domain_similarity": 0.4}},
+        {"kind": "sanctions_screen", "subject": "ANGLO-CARIBBEAN CO., LTD.", "source": "local://ofac_sdn.csv", "tool": "sanctions-screen",
+         "summary": "命中 OFAC SDN（ent_num 173），匹配分 0.96", "confidence": 0.97,
+         "facts": {"match_score": 0.96, "matched_list": "ofac"}},
+        {"kind": "trade_flow", "subject": "CU:9405", "source": "comtradeapi.un.org/public/v1", "tool": "comtrade",
+         "summary": "近 3 年进口额下降", "confidence": 0.7,
+         "facts": {"flow_3y": 1200000, "trend": "down", "hs_matches_product": true}}
+      ],
+      "expected": {"verdict": "decline", "score_range": [20, 50], "hard_stops": ["HS-01", "HS-08"]},
       "_note": "ANGLO-CARIBBEAN CO., LTD. 是 OFAC sdn.csv 中的真实条目（ent_num 173），用于演示名单命中；这是演示数据，不代表真实商业关系。"
     }
   ]
