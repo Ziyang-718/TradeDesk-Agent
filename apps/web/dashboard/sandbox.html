@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sandbox · TradeDesk</title>
+  <link rel="stylesheet" href="./sandbox.css">
+  <script defer src="./sandbox.js"></script>
+</head>
+<body>
+  <header><a href="./index.html">← 返回风险工作台</a><h1>Sandbox</h1></header>
+  <main>
+    <aside aria-label="保存的页面">
+      <div class="toolbar"><h2>页面归档</h2><button id="refresh" type="button">刷新</button></div>
+      <label for="search">搜索名称或标识</label>
+      <input id="search" type="search">
+      <p id="status" role="status"></p>
+      <ul id="pages"></ul>
+    </aside>
+    <section aria-labelledby="page-title">
+      <div class="toolbar">
+        <h2 id="page-title">选择页面</h2>
+        <div id="actions" hidden>
+          <a id="download">导出 HTML</a>
+          <button id="remove" type="button">删除此版本</button>
+        </div>
+      </div>
+      <p id="metadata"></p>
+      <p id="empty">Agent 发布后会在这里显示。点击刷新可查看刚发布的版本。</p>
+      <iframe id="preview" title="Sandbox 页面预览" sandbox="allow-scripts" referrerpolicy="no-referrer" hidden></iframe>
+    </section>
+  </main>
+</body>
+</html>
