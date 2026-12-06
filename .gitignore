@@ -1,4 +1,4 @@
-﻿# Python
+# Python
 __pycache__/
 *.py[cod]
 .venv/
@@ -27,6 +27,9 @@ data_scraping/__pycache__/
 
 # 本地渲染工具链（mermaid + Chrome）
 .tools/
+
+# 临时目录（skill 安装/测试自检）
+.tmp/
 
 # Node
 node_modules/

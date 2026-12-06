@@ -1,8 +1,10 @@
 # 18 · Skills 改良与增强方案（v0.2 提案）
 
+> 实施状态（2026-12-06）：**P0 已落地**——编码安全 CLI、`doctor` 补检查与 `--json`、pytest→unittest 迁移、`skills/install.py`、`skills/README.md`、三个 skill 已安装到 `~/.agents/skills`。P1/P2 仍按下文执行。落地细节见第 4 节 P0 与文末「实施记录」。
+
 > 目标：把仓库里的三个 skill 从「能跑」推进到「可触发、可复现、可审计、可安装」。
 > 方法：当前项目实测 + 外部公开实践对标（Anthropic / OpenAI / agentskills.io / 安全审计）。
-> 本文只给建议与可执行补丁，不改动现有 skill 行为；P0 项建议在下一个提交里落地。
+> 本文给建议与可执行补丁；P0 已按本文落地，见第 9 节「实施记录」。
 
 ## 0. 一页结论
 
@@ -369,6 +371,8 @@ allowed-tools: "Bash(python:*) Read Write"
 
 `sandbox-view` 是最适合先做的：它有现成代码、边界清晰、产物可验证，而且能立刻被团队用上。
 
+> 2026-12-06 更新：队友已落地 `skills/tradedesk-sandbox/`，覆盖了这条候选。后续应**增强该 skill**（版本、可执行检查、evals），不要再新建 `tradedesk-sandbox-view`；评审意见见 [docs/19](19-sandbox-review.md)。
+
 ---
 
 ## 5. 具体补丁示例
@@ -453,7 +457,7 @@ if linked.exists() and not force:
 - **不要过度拆分**：先过 skill-forge 的必要性闸门；单 Agent 能完成就不拆多 skill。
 - **不要在 skill 里硬编码机器路径**：`/tmp`、`python3`、`C:\...`、`make` 都会在另一个环境失效。
 - **不要把「命令成功」写成「洞察有效」**：`published` 只是状态位；质量看 retrospect 与人工复核。
-- **不要为了安装改动用户 profile**：先仓库内可发现，再谈分发。
+- **不要在未说明的情况下改动用户 profile**：安装必须是显式命令、可预览（`--dry-run`）、可卸载（`uninstall`），且只替换指向本仓库的链接。
 
 ---
 
@@ -469,3 +473,42 @@ if linked.exists() and not force:
 - *The Skill Ceiling*：skill 与提示注入共享同一文本基底的结构性风险（2026-03）：<https://zenodo.org/records/19199328>
 
 > 说明：外部统计（36.82%、10.9%、2.9%、72%）均转引自上述公开来源，未在本仓库复现；引用时请保留出处，不要当作本项目的实测结论。
+
+---
+
+## 9. 实施记录（P0，2026-12-06）
+
+### 9.1 改动
+
+| 文件 | 改动 |
+| --- | --- |
+| `skills/_shared/skill_cli.py` | 新增：UTF-8 stdio、`emit`、退出码、`stdout_encoding_state`、`temp_dir_writable`、`skill_version` |
+| `skills/tradedesk-insight/scripts/insight.py` | 入口调用 `setup_stdio()`；`doctor` 增加编码/临时目录/playbook/测试运行器检查，支持 `--json`，阻断时退出码 `2` |
+| `skills/tradedesk-insight/tests/test_insight.py` | pytest → 标准库 `unittest`（13 例，含原 10 例） |
+| `skills/tradedesk-insight/tests/test_cli_encoding.py` | 新增：cp1252 下 `--help` 不崩溃；缺库返回 2 且无 traceback |
+| `skills/install.py` | 新增：`list / install / uninstall`，链接（Windows junction 兜底）、`--copy`、`--force`、`--dry-run`、`--json` |
+| `skills/skill-forge/scripts/forge.py`、`skills/statistical-pipeline-forge/scripts/statforge.py` | 入口统一 `setup_stdio()`（缺 `_shared` 时静默降级） |
+| `skills/README.md` | 新增：skill 目录、安装、运行前检查、测试 |
+| `README.md` | 补第 3 个 skill、安装/测试命令、docs/17–18 索引、`make` 目标态说明 |
+| `skills/tradedesk-insight/evals/evals.json`、`references/evaluation.md` | 测试命令改 unittest；新增 `doctor-json`、编码/缺库用例说明 |
+| `PACKAGE_MANIFEST.json` | 重新生成（14 文件哈希） |
+
+### 9.2 验证
+
+| 检查 | 结果 |
+| --- | --- |
+| `python -m unittest discover -s skills/tradedesk-insight/tests -q` | 13 tests，exit 0 |
+| `PYTHONIOENCODING=cp1252 python ... generate --dry-run` | exit 0，中文正常 |
+| `python ... doctor --json` | exit 0，`status=ready_with_warnings`（仅 git 脏） |
+| 缺库 `doctor` | exit 2，无 traceback |
+| `install.py install --dry-run/install/uninstall`（scratch target） | 4 个链接创建与删除均正常 |
+| 安装到 `~/.agents/skills` | 三个 skill + `_shared` 已链接；当前会话 skill 目录已出现这三个 skill |
+| 安装后从其他 cwd 运行 | `doctor --json` 正常 |
+
+### 9.3 未完成（P0 之外）
+
+- 触发评测集与负例（P1-2）；
+- 统一 `eval_runner.py` 与 `eval_result` 棘轮（P1）；
+- 安全契约章节与 `audit.py`（P1）；
+- CI、版本单一事实源、`tradedesk-sandbox-view`（P2）。
+

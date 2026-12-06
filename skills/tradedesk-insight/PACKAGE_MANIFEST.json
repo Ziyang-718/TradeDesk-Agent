@@ -21,8 +21,8 @@
     },
     {
       "name": "evals/evals.json",
-      "sha256": "e64aa51f4e966dceede18447302fadc66b402323085d83cd0365fd0426184677",
-      "bytes": 1238
+      "sha256": "d40ccc30a37305cc6ef8a5eab6fbcd0a4a0c0126452f91f6b2c0bd5d7cbde2b3",
+      "bytes": 1476
     },
     {
       "name": "references/contracts.md",
@@ -31,8 +31,8 @@
     },
     {
       "name": "references/evaluation.md",
-      "sha256": "9bcf4402333caa6fb86e786eedf59b3ae994906b852dd3a38176ef89f7be3262",
-      "bytes": 1921
+      "sha256": "260bb806b664407a09c5214bde6ccc2d971774aaa383fa9fefd342c0cb6b7eaf",
+      "bytes": 2181
     },
     {
       "name": "references/evolution.md",
@@ -51,8 +51,8 @@
     },
     {
       "name": "scripts/insight.py",
-      "sha256": "352bb0ac2217db170478242901539fca5101d534c6fabc398c9623bd5805820b",
-      "bytes": 37852
+      "sha256": "0e69fa31677d803d3d59a5d5abdd009f5270043c8321b11904c687ac1b79a3cf",
+      "bytes": 40086
     },
     {
       "name": "SKILL.md",
@@ -60,9 +60,14 @@
       "bytes": 4870
     },
     {
+      "name": "tests/test_cli_encoding.py",
+      "sha256": "eff51291564752c20886b73d2f92288334226d216f1af0d534cf65cf19b9e85f",
+      "bytes": 1250
+    },
+    {
       "name": "tests/test_insight.py",
-      "sha256": "7906d812ac360029a62d4735654b49ae7191f0e6afd8fc6ae7d0359e3f7387ee",
-      "bytes": 7251
+      "sha256": "ff6f3101bec5438608144a3c001ef466e9482cdc1dc67786f377577fd76ab106",
+      "bytes": 8810
     },
     {
       "name": "VERSION",

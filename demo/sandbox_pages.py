@@ -6,8 +6,10 @@ import argparse
 import json
 import re
 import sqlite3
+import uuid
 from contextlib import closing, contextmanager
-from html import escape
+from datetime import datetime, timezone
+from html import escape, unescape
 from pathlib import Path
 
 SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
@@ -16,6 +18,194 @@ PREVIEW_POLICY = (
     "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
     "img-src data:; font-src data:; base-uri 'none'; form-action 'none'"
 )
+DELETION_SCHEMA = """
+CREATE TABLE IF NOT EXISTS sandbox_report_deletion (
+    report_id TEXT NOT NULL,
+    revision_token TEXT NOT NULL,
+    title TEXT NOT NULL,
+    batch_id TEXT NOT NULL,
+    deleted_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    deleted_by TEXT NOT NULL DEFAULT 'local',
+    reason TEXT,
+    restored_at TEXT,
+    PRIMARY KEY (report_id, revision_token)
+)
+"""
+DELETION_COLUMNS = {
+    "deleted_by": "TEXT NOT NULL DEFAULT 'local'",
+    "reason": "TEXT",
+    "restored_at": "TEXT",
+}
+
+
+def revision_token(page) -> str:
+    return str(page.get("modified_ns", "")) if isinstance(page, dict) else ""
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%fZ")
+
+
+def _ensure_deletion_table(db: sqlite3.Connection) -> None:
+    """Create the tombstone table in the sandbox DB and add new columns."""
+    db.execute(DELETION_SCHEMA)
+    existing = {row[1] for row in db.execute("PRAGMA table_info(sandbox_report_deletion)")}
+    for name, ddl in DELETION_COLUMNS.items():
+        if name not in existing:
+            db.execute(f"ALTER TABLE sandbox_report_deletion ADD COLUMN {name} {ddl}")
+
+
+def _validate_entries(entries: list[dict]) -> set[tuple[str, str]]:
+    if not 1 <= len(entries) <= 200:
+        raise ValueError("每次请选择 1–200 份报告")
+    if any(
+        not isinstance(entry, dict) or not isinstance(entry.get("id"), str)
+        or not isinstance(entry.get("revision_token"), str)
+        for entry in entries
+    ):
+        raise ValueError("报告标识或版本无效")
+    requested = {(entry["id"], entry["revision_token"]) for entry in entries}
+    if len(requested) != len(entries):
+        raise ValueError("选中的报告包含重复项")
+    return requested
+
+
+def deleted_reports(db_path: Path) -> set[tuple[str, str]]:
+    """Active tombstones live beside the page archive, not in the business DB."""
+    path = pages_path(db_path)
+    if not path.is_file():
+        return set()
+    uri = path.resolve().as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as db:
+        if not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='sandbox_report_deletion'"
+        ).fetchone():
+            return set()
+        columns = {row[1] for row in db.execute("PRAGMA table_info(sandbox_report_deletion)")}
+        where = " WHERE restored_at IS NULL" if "restored_at" in columns else ""
+        return set(db.execute(
+            f"SELECT report_id, revision_token FROM sandbox_report_deletion{where}"
+        ))
+
+
+def catalog(db_path: Path, directory: Path) -> list[dict]:
+    items = list_folder_pages(directory) + list_pages(db_path)
+    removed = deleted_reports(db_path)
+    for item in items:
+        item["revision_token"] = revision_token(item)
+    return [item for item in items if (str(item["id"]), item["revision_token"]) not in removed]
+
+
+def delete_reports(
+    db_path: Path,
+    directory: Path,
+    entries: list[dict],
+    *,
+    actor: str = "local",
+    reason: str | None = None,
+) -> str:
+    requested = _validate_entries(entries)
+    actor = actor.strip()[:80] or "local"
+    reason = (reason or "").strip()[:200] or None
+    with connect_pages(db_path) as db:
+        _ensure_deletion_table(db)
+        db.execute("BEGIN IMMEDIATE")
+        current: dict[tuple[str, str], dict] = {}
+        for page in list_folder_pages(directory):
+            current[(str(page["id"]), revision_token(page))] = page
+        for row in db.execute("SELECT id, slug, revision, title, created_at FROM page"):
+            page = dict(row)
+            current[(str(page["id"]), revision_token(page))] = page
+        removed = {tuple(row) for row in db.execute(
+            "SELECT report_id, revision_token FROM sandbox_report_deletion WHERE restored_at IS NULL"
+        )}
+        if not requested <= current.keys() - removed:
+            db.rollback()
+            raise KeyError("所选报告已更新或删除，请刷新归档后重试")
+        batch = uuid.uuid4().hex
+        now = _now()
+        db.executemany(
+            """INSERT INTO sandbox_report_deletion
+                   (report_id, revision_token, title, batch_id, deleted_at, deleted_by, reason, restored_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, NULL)
+               ON CONFLICT(report_id, revision_token) DO UPDATE SET
+                   title=excluded.title, batch_id=excluded.batch_id, deleted_at=excluded.deleted_at,
+                   deleted_by=excluded.deleted_by, reason=excluded.reason, restored_at=NULL""",
+            [(key, token, current[key, token]["title"], batch, now, actor, reason)
+             for key, token in sorted(requested)],
+        )
+        db.commit()
+    return batch
+
+
+def restore_reports(db_path: Path, entries: list[dict]) -> int:
+    """Undo a tombstone so the report shows up in the workspace again."""
+    requested = _validate_entries(entries)
+    with connect_pages(db_path) as db:
+        _ensure_deletion_table(db)
+        db.execute("BEGIN IMMEDIATE")
+        now = _now()
+        restored = 0
+        for key, token in sorted(requested):
+            cursor = db.execute(
+                """UPDATE sandbox_report_deletion SET restored_at=?
+                   WHERE report_id=? AND revision_token=? AND restored_at IS NULL""",
+                (now, key, token),
+            )
+            restored += cursor.rowcount
+        if restored != len(requested):
+            db.rollback()
+            raise KeyError("所选报告未被移除或已恢复，请刷新归档")
+        db.commit()
+    return restored
+
+
+
+def folder_page_path(directory: Path, filename: str) -> Path:
+    if (not filename.lower().endswith(".html") or filename.startswith(".")
+            or not 6 <= len(filename) <= 240
+            or re.search(r'[<>:"/\\|?*\x00-\x1f]', filename)):
+        raise ValueError("无效的 Sandbox HTML 文件名")
+    path = directory / filename
+    if path.is_symlink() or not path.is_file():
+        raise FileNotFoundError(path.name)
+    return path
+
+
+def folder_page(directory: Path, filename: str, *, include_html: bool = False) -> dict:
+    path = folder_page_path(directory, filename)
+    stat = path.stat()
+    if stat.st_size > MAX_HTML_BYTES:
+        raise ValueError("HTML 文件超过 2 MiB")
+    with path.open("rb") as source:
+        data = source.read(MAX_HTML_BYTES + 1 if include_html else 16_384)
+    if len(data) > MAX_HTML_BYTES:
+        raise ValueError("HTML 文件超过 2 MiB")
+    text = data.decode("utf-8-sig", errors="strict" if include_html else "replace")
+    title = re.search(r"<title(?:\s[^>]*)?>(.*?)</title\s*>", text, re.I | re.S)
+    modified = datetime.fromtimestamp(stat.st_mtime, timezone.utc)
+    page = {
+        "id": f"file:{filename}", "slug": path.stem, "filename": filename,
+        "title": (unescape(title[1]).strip()[:120] if title else "") or path.stem,
+        "created_at": modified.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+        "modified_ns": str(stat.st_mtime_ns),
+        "source": "folder",
+    }
+    if include_html:
+        page["html"] = text
+    return page
+
+
+def list_folder_pages(directory: Path) -> list[dict]:
+    items = []
+    if not directory.is_dir():
+        return items
+    for path in directory.iterdir():
+        try:
+            items.append(folder_page(directory, path.name))
+        except (FileNotFoundError, ValueError):
+            continue
+    return items
 
 
 def pages_path(db_path: Path) -> Path:
@@ -117,7 +307,7 @@ def published_insights(db_path: Path, limit: int) -> list[dict]:
 
 def main() -> None:
     import os
-    from .sqlite_store import DEFAULT_DB
+    from .sqlite_store import DEFAULT_DB, ROOT
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, default=Path(os.environ.get("TRADEDESK_DB", DEFAULT_DB)))
@@ -132,7 +322,8 @@ def main() -> None:
     args = parser.parse_args()
     try:
         if args.command == "list":
-            result = list_pages(args.db)
+            directory = ROOT / "apps" / "web" / "dashboard" / "sandbox"
+            result = catalog(args.db, directory)
         elif args.command == "insights":
             result = published_insights(args.db, args.limit)
         else:

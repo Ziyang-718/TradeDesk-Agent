@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>法国采购询盘 · 风险调研</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f3ee;color:#161812;font:15px/1.65 system-ui,sans-serif}
+main{max-width:980px;margin:auto;padding:clamp(16px,4vw,42px)}h1{font-size:clamp(32px,6vw,62px);line-height:1.1;margin:.25em 0}
+header{border-bottom:5px solid;padding-bottom:16px}small{color:#4d5146}h2{margin:0 0 8px;font-size:19px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:10px;margin:16px 0}
+.grid div,article{border:2px solid;background:#fffefa;padding:12px 16px}.grid strong{display:block;font-size:clamp(16px,2.4vw,25px)}
+.grid div:first-child{background:#d5f34b}.grid span{display:block;font-size:13px}article{margin:10px 0}p,ul,ol{margin:6px 0}
+nav{display:flex;flex-wrap:wrap;gap:8px;padding:8px 0}button,a{color:#214d3a}button{font:inherit;background:white;border:2px solid #171815;padding:4px 10px;cursor:pointer}
+button[aria-pressed=true]{background:#171815;color:#d5f34b}code{overflow-wrap:anywhere}details{margin:8px 0}summary{cursor:pointer;font-weight:700}
+</style>
+<main>
+<header><small>TRADEDESK SANDBOX / C2_fr_retailer / 核查日期 2026-12-06</small>
+<h1>法国采购询盘</h1><p>Carrefour 主体交叉核对与首单账期风险。询盘来自本地演示案例，公开资料用于核对主体标识。</p></header>
+<div class="grid">
+<div><span>库内建议</span><strong>有条件推进</strong></div>
+<div><span>询盘金额</span><strong>45,000 USD</strong></div>
+<div><span>拟议账期</span><strong>NET30</strong></div>
+<div><span>库内风险分</span><strong>19.75</strong></div>
+</div>
+<nav aria-label="筛选调研内容"><button aria-pressed="true" data-filter="all">全部</button><button aria-pressed="false" data-filter="public">公开来源核对</button><button aria-pressed="false" data-filter="db">数据库证据</button></nav>
+<article data-kind="public"><h2>01 · 主体标识可交叉核对</h2>
+<p>本地工商证据记录的 SIREN 为 <strong>652 014 051</strong>。Carrefour 法文官网法律声明列出相同登记号；集团《2024 通用登记文件》第 8.1.1 节还列出 LEI <strong>549300B8P6MUJ1YWTS08</strong>。<a href="#s1">[1]</a> <a href="#s2">[2]</a> <a href="#s3">[3]</a></p>
+<p>这些材料支持公司身份核对。询盘发送方的采购授权、签约主体及具体订单仍待独立核验。</p></article>
+<article data-kind="db"><h2>02 · 首单账期需要确认</h2>
+<p>库内判定给出三项建议：30% T/T 预付款、不可撤销即期信用证、出货前第三方验货。预付款与信用证的组合或取舍需通过审批确认。<a href="#s4">[4]</a></p>
+<p><strong>待办：</strong>通过独立取得的采购或供应商渠道核对订单号、签约主体与采购授权，再确认付款工具和信用额度。此次调研未独立重跑制裁筛查。</p></article>
+<article data-kind="db"><h2>03 · 法国市场背景</h2>
+<p>本地 UN Comtrade 引用显示法国伙伴方、HS 3924 的 2023 年统计值为 167,446,878 USD，库内近三期合计为 514,172,761 USD。该数字按国家和商品汇总，不能用于推断这笔订单或该买家的采购规模。<a href="#s5">[5]</a></p></article>
+<article><h2>引用与回查</h2>
+<details open id="s1"><summary>[1] Carrefour 官网 · 法律声明</summary><code>https://www.carrefour.com/fr/mentions-legales</code></details>
+<details id="s2"><summary>[2] Carrefour 2024 通用登记文件 · §8.1.1</summary><code>https://www.carrefour.com/sites/default/files/2025-06/CFR_URD_2024_FR_250327_MEL_0.pdf#page=554</code></details>
+<details id="s3"><summary>[3] SQLite · 工商登记证据</summary><code>ev_1a24a6be6dd_2b66f8</code></details>
+<details id="s4"><summary>[4] SQLite · 询盘和建议</summary><code>C2_fr_retailer</code></details>
+<details id="s5"><summary>[5] SQLite · 贸易统计引用</summary><code>cit_1a24a6be6de_7d016f</code> · <code>ev_1a24a6be6de_12827e</code></details>
+</article>
+</main>
+<script>
+const filters = document.querySelectorAll('[data-filter]');
+for (const button of filters) {
+  button.addEventListener('click', () => {
+    for (const control of filters) control.setAttribute('aria-pressed', String(control === button));
+    for (const section of document.querySelectorAll('[data-kind]')) {
+      section.hidden = button.dataset.filter !== 'all' && section.dataset.kind !== button.dataset.filter;
+    }
+  });
+}
+for (const link of document.querySelectorAll('a[href^="#s"]')) {
+  link.addEventListener('click', () => { document.getElementById(link.hash.slice(1)).open = true; });
+}
+</script>
+</html>

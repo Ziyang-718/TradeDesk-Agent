@@ -1,0 +1,37 @@
+{
+  "skill": "tradedesk-sandbox",
+  "version": "0.1.0",
+  "note": "只包含代码可判定的检查；视觉与叙事质量需要人工评审。",
+  "cases": [
+    {
+      "id": "check-sample-report",
+      "kind": "code",
+      "argv": ["python", "skills/tradedesk-sandbox/scripts/check_page.py", "apps/web/dashboard/sandbox/carrefour-risk-research.html"],
+      "expect": { "exit": 0 }
+    },
+    {
+      "id": "check-rejects-missing-title",
+      "kind": "code",
+      "argv": ["python", "skills/tradedesk-sandbox/scripts/check_page.py", "skills/tradedesk-sandbox/tests/fixtures/bad-title.html"],
+      "expect": { "exit": 1 }
+    },
+    {
+      "id": "check-rejects-external-script",
+      "kind": "code",
+      "argv": ["python", "skills/tradedesk-sandbox/scripts/check_page.py", "skills/tradedesk-sandbox/tests/fixtures/bad-external.html"],
+      "expect": { "exit": 1 }
+    },
+    {
+      "id": "check-json",
+      "kind": "code",
+      "argv": ["python", "skills/tradedesk-sandbox/scripts/check_page.py", "apps/web/dashboard/sandbox/carrefour-risk-research.html", "--json"],
+      "expect": { "exit": 0, "stdout_contains": "\"ok\"" }
+    },
+    {
+      "id": "unit-tests",
+      "kind": "code",
+      "argv": ["python", "-m", "unittest", "discover", "-s", "skills/tradedesk-sandbox/tests", "-q"],
+      "expect": { "exit": 0 }
+    }
+  ]
+}

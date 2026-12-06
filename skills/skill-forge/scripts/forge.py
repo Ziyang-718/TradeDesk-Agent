@@ -697,6 +697,12 @@ def serialize(args):
 
 
 def main():
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / '_shared'))
+        from skill_cli import setup_stdio
+        setup_stdio()
+    except ImportError:
+        pass  # standalone copy: ASCII-only error paths still work
     args = cli().parse_args()
     try:
         with serialize(args):

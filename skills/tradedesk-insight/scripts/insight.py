@@ -46,6 +46,27 @@ def find_repo_root(start: Path) -> Path:
 ROOT = find_repo_root(SKILL_DIR)
 sys.path.insert(0, str(ROOT))
 
+SHARED_CANDIDATES = (SKILL_DIR.parent / "_shared", SKILL_DIR.parent.parent / "_shared")
+SHARED_DIR = next((path for path in SHARED_CANDIDATES if (path / "skill_cli.py").exists()), None)
+if SHARED_DIR is None:
+    raise SystemExit(
+        "缺少 skills/_shared/skill_cli.py；请连同 _shared 一起安装："
+        "python skills/install.py install tradedesk-insight"
+    )
+if str(SHARED_DIR) not in sys.path:
+    sys.path.insert(0, str(SHARED_DIR))
+
+from skill_cli import (  # noqa: E402
+    EXIT_ENV,
+    EXIT_OK,
+    emit,
+    module_available,
+    setup_stdio,
+    skill_version,
+    stdout_encoding_state,
+    temp_dir_writable,
+)
+
 
 def load_playbook(path: Path | None = None) -> dict[str, Any]:
     target = Path(path) if path else DEFAULT_PLAYBOOK
@@ -91,10 +112,25 @@ def cmd_doctor(args) -> int:
     checks: list[dict[str, Any]] = []
 
     def check(name: str, ok: bool, detail: str = "", blocking: bool = True) -> None:
-        checks.append({"check": name, "ok": ok, "detail": detail, "blocking": blocking})
+        checks.append({"check": name, "ok": bool(ok), "detail": detail, "blocking": blocking})
 
-    check("python", sys.version_info >= (3, 10), sys.version.split()[0])
+    check("python", sys.version_info >= (3, 11), sys.version.split()[0])
     check("repo_root", (ROOT / "demo" / "sqlite_store.py").exists(), str(ROOT))
+    encoding_ok, encoding_detail = stdout_encoding_state()
+    check("stdout_encoding", encoding_ok, encoding_detail)
+    temp_ok, temp_detail = temp_dir_writable()
+    check("temp_writable", temp_ok, temp_detail)
+    playbook_path = Path(args.playbook) if getattr(args, "playbook", None) else DEFAULT_PLAYBOOK
+    check("playbook", playbook_path.exists(), str(playbook_path))
+    if playbook_path.exists():
+        try:
+            json.loads(playbook_path.read_text(encoding="utf-8"))
+            check("playbook_json", True, "valid JSON")
+        except (OSError, json.JSONDecodeError) as exc:
+            check("playbook_json", False, str(exc))
+    check("test_runner", module_available("unittest"), "unittest (stdlib)")
+    check("pytest", module_available("pytest"), "optional; tests use unittest", blocking=False)
+    check("version_file", VERSION_FILE.exists(), str(VERSION_FILE), blocking=False)
     check("db_exists", db.exists(), str(db))
     if db.exists():
         conn = sqlite3.connect(db)
@@ -119,14 +155,30 @@ def cmd_doctor(args) -> int:
         check("git_author", bool(author.stdout.strip()), author.stdout.strip() or "missing", blocking=False)
 
     blocking_fail = [c for c in checks if c["blocking"] and not c["ok"]]
+    warnings = [c for c in checks if not c["blocking"] and not c["ok"]]
+    status = "blocked" if blocking_fail else ("ready_with_warnings" if warnings else "ready")
+    exit_code = EXIT_ENV if blocking_fail else EXIT_OK
+
+    if getattr(args, "json", False):
+        emit({
+            "skill": "tradedesk-insight",
+            "version": skill_version(SKILL_DIR),
+            "status": status,
+            "checks": checks,
+            "exit_code": exit_code,
+        })
+        return exit_code
+
     for c in checks:
         mark = "OK " if c["ok"] else ("FAIL" if c["blocking"] else "WARN")
         print(f"[{mark}] {c['check']:18} {c['detail']}")
     if blocking_fail:
         print(f"\n{len(blocking_fail)} blocking issue(s); fix before running generate/evolve.")
-        return 1
-    print("\nready")
-    return 0
+    elif warnings:
+        print(f"\nready (with {len(warnings)} warning(s))")
+    else:
+        print("\nready")
+    return exit_code
 
 
 # ------------------------------------------------------------------- snapshot
@@ -737,12 +789,14 @@ def cmd_status(args) -> int:
 
 # ----------------------------------------------------------------------- main
 def main(argv: list[str] | None = None) -> int:
+    setup_stdio()
     parser = argparse.ArgumentParser(description="TradeDesk Insight v0.1")
     parser.add_argument("--db", help="SQLite 路径（默认 demo/tradedesk.db）")
     parser.add_argument("--playbook", help="playbook JSON 路径")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    sub.add_parser("doctor", help="环境与库检查")
+    p = sub.add_parser("doctor", help="环境与库检查")
+    p.add_argument("--json", action="store_true", help="机器可读输出")
 
     p = sub.add_parser("snapshot", help="导出数据快照（只读）")
     p.add_argument("--out")

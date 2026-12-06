@@ -14,6 +14,7 @@
   <script defer src="./sources.js"></script>
   <script defer src="./media.js"></script>
   <script defer src="./dashboard.js"></script>
+  <script defer src="./sandbox-home.js"></script>
 </head>
 <body>
   <aside class="rail">
@@ -29,6 +30,11 @@
 
   <main id="overview">
     <header class="desk-mast"><span>TRADEDESK / 询盘管理</span><h1>外贸风险工作台</h1></header>
+    <section class="panel" aria-label="Sandbox 报告">
+      <div class="panel-head"><h2>Sandbox 报告</h2><a id="sandbox-all" href="./sandbox.html">打开归档</a></div>
+      <p id="sandbox-latest" role="status">正在读取报告…</p>
+      <button id="sandbox-remove-latest" type="button" hidden>移除最新报告</button>
+    </section>
     <section id="worklist" aria-label="询盘检索与跟进"></section>
     <details id="walkthrough">
       <summary>案例解析 <small>四个固定示例 · 规则、来源与沟通证据</small></summary>

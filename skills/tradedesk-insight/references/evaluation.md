@@ -13,11 +13,13 @@
 | fixture 占比高时产出 proposal | `test_proposal_for_fixture` |
 | evolve dry-run 不改文件 | `test_evolve_dry_run` |
 | 版本号递增规则 | `test_bump_version` |
+| cp1252 控制台不崩溃 | `test_cli_encoding`（子进程 + `PYTHONIOENCODING=cp1252`） |
+| 缺库时退出码 2 且无 traceback | `test_cli_encoding.test_missing_db_is_env_error_without_traceback` |
 
-运行：
+运行（标准库 unittest，无需 pytest）：
 
 ```bash
-python -m pytest skills/tradedesk-insight/tests -q
+python -m unittest discover -s skills/tradedesk-insight/tests -v
 ```
 
 ## 代码不能判定的（必须人工）

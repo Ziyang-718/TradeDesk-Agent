@@ -1,101 +1,55 @@
-﻿# TradeDesk-Agent
+# TradeDesk Agent
 
-外贸**交易可行性决策**工作台：把一条询盘变成「可发的报价 + 有证据的买家背调 + 可辩护的决策」。
+**帮外贸团队判断一条询盘下一步怎么走，并让每个建议都能回到证据。**
 
-> 范围：询盘应答 + 客户背调 → 输出 `proceed / proceed_with_conditions / manual_review / decline`。
-> 不做：获客群发、商品运营投放、订单履约、支付、无人工自动外发。
+买家来信询价，提出首单走 NET30。业务员要决定是否继续报价，风控要确认发件人代表谁、账期能否接受、还有什么资料没查到。公司登记、名单筛查和贸易数据分散在各处。等到有人问「为什么要复核这单」时，团队往往要重新拼一遍材料。
 
-## 文档地图
+TradeDesk 把这项工作串起来。你可以让智能体整理询盘、查找已有证据、解释哪些情况触发了规则，再到看板里复核下一步。平时处理询盘用固定看板，临时要做专题时让智能体生成 Sandbox 报告。
 
-| 文档 | 内容 |
+## 它能帮你解决什么
+
+| 你遇到的问题 | 在 TradeDesk 里怎么处理 |
 | --- | --- |
-| [docs/01-scope.md](docs/01-scope.md) | 范围取舍、非目标、用户故事、成功指标、合规红线 |
-| [docs/02-architecture.md](docs/02-architecture.md) | 分层架构、时序、技术选型、降级矩阵、可观测性 |
-| [docs/03-domain-model.md](docs/03-domain-model.md) | 实体与状态机、证据模型、**决策规则与评分** |
-| [docs/04-contracts.md](docs/04-contracts.md) | 工具契约、API、图状态、事件、契约测试 |
-| [docs/05-roadmap.md](docs/05-roadmap.md) | **4 阶段 12 周**、每阶段交付与验收门 |
-| [docs/06-team-ownership.md](docs/06-team-ownership.md) | **3 人分工**、所有权矩阵、协作节奏、风险控制 |
-| [docs/07-decisions.md](docs/07-decisions.md) | ADR 与待决问题 |
-| [docs/08-demo-day-plan.md](docs/08-demo-day-plan.md) | **1 天 Demo**：小时级分工、集成门、演示脚本、兜底 |
-| [docs/09-data-sources.md](docs/09-data-sources.md) | **数据源实测**：可用性/延迟/配额/替代方案 |
-| [docs/10-risk-strategy-v0.1.md](docs/10-risk-strategy-v0.1.md) | **风控 v0.1**：8 条硬停 + 五维评分 + 4 个案例 |
-| [docs/11-sqlite-write-protocol.md](docs/11-sqlite-write-protocol.md) | SQLite 写入协议（唯一 writer / 证据不可变） |
-| [docs/12-architecture-skills.md](docs/12-architecture-skills.md) | 架构 skill 的使用边界（DB 变更、规则接入、看板契约） |
-| [docs/13-abc-parallel-work-plan.md](docs/13-abc-parallel-work-plan.md) | ABC 并行一致性计划（数据流、冻结契约、合并 DoD） |
-| [docs/14-day1-roadmap.md](docs/14-day1-roadmap.md) | **Day-1 路线图**：A/B/C 泳道图 + Gantt（含 PNG） |
-| [docs/15-risk-signal-apis.md](docs/15-risk-signal-apis.md) | **风险信号 API 选型**：按维度选源、字段映射、优先级与合规 |
-| [docs/16-metadata-versioning.md](docs/16-metadata-versioning.md) | **元数据与版本化**：引用、组件版本、决策历史与检索 |
-| [docs/db/README.md](docs/db/README.md) | **数据库架构**：28 张表、数据流、不变量、维护与迁移 |
+| 询盘多，打开邮件才知道该处理哪条 | 在询盘队列按日期、买家、编号或风险状态查找。直接看每条询盘的待办、原因和缺失证据，可以批量标记待跟进。 |
+| 有了一个风险分，还是说不清为什么要补资料 | 打开详情查看系统建议、命中规则和交易条件。点击引用编号可追到已有的来源、摘要或原文定位。 |
+| 昨天看过，今天不知道变了什么 | 看「自上次查看」里的前后对照。已有结构化证据时，可以看到同一名单实体新增别名，或同口径的某月贸易数值被修订。 |
+| 临时想看某个市场、客户或异常名单，固定页面装不下 | 让智能体把指定范围做成 Sandbox 专题。刷新首页就能找到新报告，在归档里可以预览、导出离线 HTML 或批量移除。 |
+| 需要把今天或本次筛选结果交给同事 | 在 SQLite 模式导出 Excel。可导出今天或当前搜索范围，结果覆盖符合条件的所有分页。 |
 
-## 1 天 Demo 资产（`demo/`）
+## 一次询盘怎么处理
 
-```bash
-python demo/sources_probe.py     # 10 个数据源连通性（含重试）
-python demo/fetch_data.py        # 预取 OFAC/OpenSanctions + 建 SQLite
-python demo/rules_eval.py --selftest   # 4 个案例的规则自检（离线，应 4/4 PASS）
+以演示里的法国采购询盘为例。买家提出 **45,000 美元、NET30**，库内建议是「有条件推进」。
+
+1. **把问题交给智能体。** 例如「看看这条法国询盘为什么只能有条件推进。请列出建议条款、还要核验什么，并给每条依据附上来源。」
+2. **打开看板复核。** 搜索 `C2_fr_retailer`，看系统建议、付款条件和引用。公开登记资料可以帮助核对公司身份，具体订单、签约主体和采购授权仍需要业务人员确认。
+3. **按需要生成报告。** 例如「把这条询盘做成一张 Sandbox 调研页，首页先放需要确认的付款条款，再放主体核对、市场背景和证据链接。」智能体发布后刷新首页，或从导航进入 Sandbox 查看。
+
+看板提供「可推进」「有条件推进」「人工复核」「建议拒绝」四种建议。实际报价、接受账期和放行由业务人员决定。贸易统计可以帮助了解市场，引用卡会保留其国家、商品、期间和单位等口径。
+
+## 现在就能体验
+
+**只看界面**。打开 [看板首页](apps/web/dashboard/index.html)，选择「合成样例」，即可体验跨日搜索、排序、分页和批量跟进。也可展开「案例解析」，看四种决策怎么来的。
+
+**体验智能体和数据库一起工作**。在项目根目录运行以下命令。示例使用单独的演示库。
+
+```powershell
+python -m pip install PyYAML
+python -m demo.run --db demo/readme-demo.db --cases demo/cases.example.json --all --serve --port 8001
 ```
 
-`schema.sql`（SQLite 总线）、`risk_rules.v0.1.yaml`、`rules_eval.py`、`cases.example.json` 可当天直接用，见 [demo/README.md](demo/README.md)。
+打开终端显示的本地看板，选择「本地 SQLite」，按上面的案例编号走一遍。想让智能体接着分析时，把数据库路径 `demo/readme-demo.db`、案例编号和问题一起给它。[打开演示看板](http://127.0.0.1:8001/)
 
-## 架构一页图
+读取已有业务库时，直接启动看板服务。
 
-```
-渠道(邮箱/表单/WhatsApp) → API → Inquiry Graph ──→ 报价草稿(带引用) → 人工审核 → 发送
-                                    │
-                                    └→ DD Graph → 工具(WHOIS/DNS/SSL/MX/制裁/技术栈/工商)
-                                                   → 证据库(不可变+快照)
-                                                   → 规则引擎(硬停+五维评分) → 决策 → 人工复核 → 审计
+```powershell
+python -m demo.dashboard_server --db demo/tradedesk.db
 ```
 
-三条硬约束：
+当前版本适合本地试用。演示案例含模拟证据。本机跟进标记和「上次查看」记录保存在当前浏览器。实际能展示哪些业务资料，取决于已有的采集和入库记录。
 
-1. **事实只来自证据**，LLM 只做抽取与叙述；
-2. **判决由确定性规则引擎给出**，同一证据 + 同一规则版本必须得到同一结论；
-3. **对外动作必须人工确认**，所有动作 append-only 留痕。
+## 给智能体的两个入口
 
-## 仓库结构
+- [tradedesk-insight](skills/tradedesk-insight/SKILL.md) 用于读库找风险集中点、证据缺口和市场变化，也可对已有结果做复盘。
+- [tradedesk-sandbox](skills/tradedesk-sandbox/SKILL.md) 用于把一次性的调研、对比图或情报简报做成可交互的 HTML 报告。
 
-```
-apps/
-  api/           FastAPI 服务（入口/鉴权/审计/SSE）        Owner: A
-  worker/        异步与定时任务（背调、复检、同步）          Owner: A
-  web/           React 控制台（询盘台/报价审核/背调/决策）    Owner: A
-packages/
-  contracts/     跨模块 Pydantic 模型（导出 JSON Schema）    共享
-  orchestration/ LangGraph 图与状态                        Owner: A（逻辑归 B/C）
-  tools/         工具运行时 + 各外部能力适配器               Owner: C（RAG/发信归 B）
-  rules/         规则 DSL、评分、条件库                      Owner: C
-  llm/           模型网关、提示词、结构化输出校验             Owner: B
-contracts/       由 packages/contracts 导出的 JSON Schema
-evals/           评测集与指标（询盘抽取 / 检索 / 背调 / 决策）
-infra/           docker-compose、迁移、部署脚本
-docs/            设计文档
-```
-
-## 快速开始（P0 完成后）
-
-```bash
-cp .env.example .env
-make up          # docker compose: postgres+pgvector, redis, minio, api, web, worker
-make migrate     # alembic upgrade head
-make seed        # 导入夹具产品库与仿真询盘
-make test        # lint + type + unit + contracts-check（离线，不联网）
-```
-
-## Skills
-
-| Skill | 用途 | 状态 |
-| --- | --- | --- |
-| [skills/skill-forge](skills/skill-forge) | 创建/评测/工业化部署/自进化 Skill 的元技能 | 已有 |
-| [skills/tradedesk-insight](skills/tradedesk-insight) | 读库生成可追溯洞察、按需刷新数据、历史回溯并迭代 playbook | v0.1.0 |
-
-```bash
-python skills/tradedesk-insight/scripts/insight.py doctor
-python skills/tradedesk-insight/scripts/insight.py generate --scope all --dry-run
-```
-
-## 当前状态
-
-设计 + 可运行 Demo（v0.1）：4 案例端到端跑通，24+ 测试全绿。
-
-> ⚠️ 数据真实性：制裁名单（19,630 条）与贸易流水（44 条）来自真实 API；4 条询盘与买家背调证据是 synthetic fixture，is_simulated=1 标记，**不可当作已完成核验**。详见 [demo/README.md](demo/README.md#数据真实性重要)。
+需要进一步配置时，可看 [本地演示手册](demo/README.md)、[数据来源](docs/09-data-sources.md)和 [Sandbox 操作说明](docs/17-sandbox-agent.md)。

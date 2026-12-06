@@ -53,4 +53,4 @@ SQLite schema 只服务于 demo 与开发夹具。正式 API 使用 SQLAlchemy/A
 已知偏差：`decision` 行的 `status`（复核/推翻）允许 UPDATE，以保证人工复核留痕；
 决策的**结论内容**不覆盖，新证据一律新增版本行。
 
-一键验证：`python -m pytest demo/tests -q`（16 passed）＋ `python -m demo.run --all --fresh`。
+一键验证：`python -m pip install -r requirements-dev.txt`，然后 `python -m pytest demo/tests -q`（全绿，含新增 sandbox 用例）＋ `python -m demo.run --all --fresh`。

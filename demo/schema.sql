@@ -1,4 +1,4 @@
-﻿-- TradeDesk 1-Day Demo · SQLite schema (WAL)
+-- TradeDesk 1-Day Demo · SQLite schema (WAL)
 -- 用途：多智能体协作总线 + 领域表 + 证据/决策/审计
 -- 约定：JSON 字段存 TEXT；时间存 ISO-8601 UTC 字符串（strftime('%Y-%m-%dT%H:%M:%fZ','now')）
 -- 启动：sqlite3 demo/demo.db < demo/schema.sql
@@ -459,6 +459,7 @@ CREATE TABLE IF NOT EXISTS schema_migration (
   applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   applied_by TEXT
 );
+
 -- ============================================================
 -- ============================================================
 -- 4.7 洞察（insight）：读取库 → 生成结论 → 写回库

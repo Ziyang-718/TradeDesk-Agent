@@ -14,7 +14,13 @@
       <div class="toolbar"><h2>页面归档</h2><button id="refresh" type="button">刷新</button></div>
       <label for="search">搜索名称或标识</label>
       <input id="search" type="search">
+      <div class="toolbar archive-actions">
+        <label><input id="check-visible" type="checkbox" disabled> 选择当前列表</label>
+        <button id="remove-checked" type="button" disabled>批量移除</button>
+        <button id="restore-last" type="button" hidden>撤销移除</button>
+      </div>
       <p id="status" role="status"></p>
+      <p id="operation-status" role="status"></p>
       <ul id="pages"></ul>
     </aside>
     <section aria-labelledby="page-title">
@@ -22,7 +28,7 @@
         <h2 id="page-title">选择页面</h2>
         <div id="actions" hidden>
           <a id="download">导出 HTML</a>
-          <button id="remove" type="button">删除此版本</button>
+          <button id="remove" type="button">从工作台移除</button>
         </div>
       </div>
       <p id="metadata"></p>

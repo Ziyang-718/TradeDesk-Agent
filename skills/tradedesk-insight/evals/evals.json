@@ -10,6 +10,12 @@
       "expect": { "exit": 0 }
     },
     {
+      "id": "doctor-json",
+      "kind": "code",
+      "argv": ["python", "skills/tradedesk-insight/scripts/insight.py", "doctor", "--json"],
+      "expect": { "exit": 0, "stdout_contains": "\"status\"" }
+    },
+    {
       "id": "snapshot-schema",
       "kind": "code",
       "argv": ["python", "skills/tradedesk-insight/scripts/insight.py", "snapshot"],
@@ -30,7 +36,7 @@
     {
       "id": "unit-tests",
       "kind": "code",
-      "argv": ["python", "-m", "pytest", "skills/tradedesk-insight/tests", "-q"],
+      "argv": ["python", "-m", "unittest", "discover", "-s", "skills/tradedesk-insight/tests", "-q"],
       "expect": { "exit": 0 }
     }
   ]

@@ -345,6 +345,12 @@ def dashboard(w):
     return {'path':str(w/'dashboard.html'),'runs':len(items)}
 
 def main():
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / '_shared'))
+        from skill_cli import setup_stdio
+        setup_stdio()
+    except ImportError:
+        pass
     ap=argparse.ArgumentParser(); ap.add_argument('action',choices=['init','doctor','bind','run','plan','run-pipeline','dashboard','replay']);ap.add_argument('--workspace',type=Path,required=True);ap.add_argument('--id');ap.add_argument('--engine',choices=['python','r'],default='python');ap.add_argument('--python');ap.add_argument('--rscript');ap.add_argument('--timeout',type=float,default=120);ap.add_argument('--data');ap.add_argument('--entrypoint');ap.add_argument('--spec',default='config/pipeline.json');ap.add_argument('--pipeline-example',action='store_true');ap.add_argument('--prediction-example',action='store_true');ap.add_argument('--smoke',action='store_true');ap.add_argument('--streaming',action='store_true');ap.add_argument('--aux',action='append');ap.add_argument('--aux-metadata');ap.add_argument('--run-id');ap.add_argument('--splits');ap.add_argument('--split-axis',choices=['entity','time','both']);ap.add_argument('--time-column');ap.add_argument('--as-of-column');ap.add_argument('--entity')
     a=ap.parse_args();w=a.workspace.resolve()
     try:

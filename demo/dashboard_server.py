@@ -18,7 +18,7 @@ from html import escape
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
 if __package__:
     from . import sandbox_pages
@@ -31,6 +31,7 @@ else:
 
 
 DASHBOARD = ROOT / "apps" / "web" / "dashboard"
+SANDBOX_DIR = DASHBOARD / "sandbox"
 ASSETS = {
     "/": "index.html",
     "/index.html": "index.html",
@@ -47,6 +48,7 @@ ASSETS = {
     "/sandbox.html": "sandbox.html",
     "/sandbox.js": "sandbox.js",
     "/sandbox.css": "sandbox.css",
+    "/sandbox-home.js": "sandbox-home.js",
 }
 SORTS = {
     "newest": "i.received_at DESC, i.id DESC",
@@ -529,23 +531,37 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return
         if url.path == "/api/sandbox/pages":
             try:
-                self.send_json(HTTPStatus.OK, {"items": sandbox_pages.list_pages(self.server.db_path)})
-            except sqlite3.Error:
+                items = sandbox_pages.catalog(self.server.db_path, SANDBOX_DIR)
+                items.sort(key=lambda item: (item["created_at"], int(item.get("modified_ns", 0)),
+                                             item["id"] if isinstance(item["id"], int) else 0), reverse=True)
+                self.send_json(HTTPStatus.OK, {"items": items})
+            except (sqlite3.Error, OSError):
                 self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "Sandbox 存储暂不可用"})
             return
-        sandbox_match = re.fullmatch(r"/sandbox-content/([0-9]{1,18})/(preview|export)", url.path)
+        sandbox_match = re.fullmatch(r"/sandbox-content/(?:(?P<id>[0-9]{1,18})|file/(?P<file>[^/]+))/(?P<action>preview|export)", url.path)
         if sandbox_match:
+            filename = unquote(sandbox_match["file"]) if sandbox_match["file"] else None
             try:
-                page = sandbox_pages.read_page(self.server.db_path, int(sandbox_match[1]))
-            except sqlite3.Error:
+                page = (sandbox_pages.folder_page(SANDBOX_DIR, filename, include_html=True) if filename
+                        else sandbox_pages.read_page(self.server.db_path, int(sandbox_match["id"])))
+                if page and (str(page["id"]), sandbox_pages.revision_token(page)) in sandbox_pages.deleted_reports(self.server.db_path):
+                    page = None
+            except FileNotFoundError:
+                page = None
+            except ValueError:
+                self.send_json(HTTPStatus.BAD_REQUEST, {"error": "请使用不超过 2 MiB 的 UTF-8 HTML"})
+                return
+            except (sqlite3.Error, OSError):
                 self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "Sandbox 存储暂不可用"})
                 return
             if page is None:
                 self.send_json(HTTPStatus.NOT_FOUND, {"error": "页面已删除或不存在"})
-            elif sandbox_match[2] == "export":
+            elif sandbox_match["action"] == "export":
+                disposition = ("attachment; filename=\"sandbox.html\"; filename*=UTF-8''" + quote(filename, safe="")
+                               if filename else f'attachment; filename="{page["slug"]}-v{page["revision"]}.html"')
                 self.send_body(HTTPStatus.OK, sandbox_pages.export_page(page).encode("utf-8"),
                                "text/html; charset=utf-8", **{
-                                   "Content-Disposition": f'attachment; filename="{page["slug"]}-v{page["revision"]}.html"'
+                                   "Content-Disposition": disposition
                                })
             else:
                 self.send_body(HTTPStatus.OK, page["html"].encode("utf-8"), "text/html; charset=utf-8", **{
@@ -640,23 +656,105 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
     do_HEAD = do_GET
 
-    def do_DELETE(self) -> None:
+    def sandbox_write_allowed(self) -> bool:
         port = self.server.server_port
         host = self.headers.get("Host")
         if (host not in {f"127.0.0.1:{port}", f"localhost:{port}"}
                 or self.headers.get("Origin") != f"http://{host}"):
-            self.send_json(HTTPStatus.FORBIDDEN, {"error": "请从本地 Sandbox 工作区删除"})
+            self.send_json(HTTPStatus.FORBIDDEN, {"error": "请从本地 Sandbox 工作区操作"})
+            return False
+        return True
+
+    def read_sandbox_json(self) -> dict:
+        size = int(self.headers.get("Content-Length", "0"))
+        if size <= 0:
+            raise ValueError
+        if size > 262_144:
+            raise OverflowError
+        content_type = self.headers.get("Content-Type", "").split(";")[0].strip().lower()
+        if content_type != "application/json":
+            raise ValueError
+        data = json.loads(self.rfile.read(size))
+        if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+            raise ValueError
+        return data
+
+    def remove_sandbox_reports(self, entries: list[dict], reason: str | None = None) -> None:
+        if reason is not None and not isinstance(reason, str):
+            self.send_json(HTTPStatus.BAD_REQUEST, {"error": "移除原因无效"})
             return
-        match = re.fullmatch(r"/api/sandbox/pages/([0-9]{1,18})", self.path)
+        try:
+            batch = sandbox_pages.delete_reports(
+                self.server.db_path, SANDBOX_DIR, entries,
+                actor="local-dashboard", reason=reason,
+            )
+        except ValueError as error:
+            self.send_json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
+        except KeyError as error:
+            self.send_json(HTTPStatus.CONFLICT, {"error": error.args[0]})
+        except (sqlite3.Error, OSError):
+            self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "无法写入 Sandbox 移除记录"})
+        else:
+            self.send_json(HTTPStatus.OK, {"removed": True, "count": len(entries), "batchId": batch})
+
+    def restore_sandbox_reports(self, entries: list[dict]) -> None:
+        try:
+            count = sandbox_pages.restore_reports(self.server.db_path, entries)
+        except ValueError as error:
+            self.send_json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
+        except KeyError as error:
+            self.send_json(HTTPStatus.CONFLICT, {"error": error.args[0]})
+        except (sqlite3.Error, OSError):
+            self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "无法写入 Sandbox 恢复记录"})
+        else:
+            self.send_json(HTTPStatus.OK, {"restored": True, "count": count})
+
+    def do_POST(self) -> None:
+        routes = {
+            "/api/sandbox/pages/batch-delete",
+            "/api/sandbox/pages/batch-restore",
+        }
+        if self.path not in routes:
+            self.send_json(HTTPStatus.NOT_FOUND, {"error": "接口不存在"})
+            return
+        if not self.sandbox_write_allowed():
+            return
+        try:
+            data = self.read_sandbox_json()
+        except OverflowError:
+            self.close_connection = True
+            self.send_json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": "请求体超过 256 KiB"})
+            return
+        except (ValueError, RecursionError):
+            self.send_json(HTTPStatus.BAD_REQUEST, {"error": "请求格式无效"})
+            return
+        if self.path.endswith("batch-restore"):
+            self.restore_sandbox_reports(data["items"])
+        else:
+            self.remove_sandbox_reports(data["items"], data.get("reason"))
+
+    def do_DELETE(self) -> None:
+        if not self.sandbox_write_allowed():
+            return
+        match = re.fullmatch(r"/api/sandbox/pages/(?:(?P<id>[0-9]{1,18})|file/(?P<file>[^/]+))", self.path)
         if not match:
             self.send_json(HTTPStatus.NOT_FOUND, {"error": "页面不存在"})
             return
         try:
-            removed = sandbox_pages.delete_page(self.server.db_path, int(match[1]))
-        except sqlite3.Error:
+            if match["file"]:
+                page = sandbox_pages.folder_page(SANDBOX_DIR, unquote(match["file"]))
+            else:
+                page = sandbox_pages.read_page(self.server.db_path, int(match["id"]))
+        except (FileNotFoundError, ValueError):
+            page = None
+        except (sqlite3.Error, OSError):
             self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "Sandbox 存储暂不可用"})
             return
-        self.send_json(HTTPStatus.OK if removed else HTTPStatus.NOT_FOUND, {"removed": removed})
+        if page is None:
+            self.send_json(HTTPStatus.NOT_FOUND, {"error": "页面不存在"})
+            return
+        self.remove_sandbox_reports([{"id": str(page["id"]), "revision_token": sandbox_pages.revision_token(page)}])
+
 
 
 def main() -> None:
